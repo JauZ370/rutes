@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Rutes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="logo-header.png" alt="Rutes" height="44">
+  </div>
+  <div class="acct" id="acct"></div>
+</header>
+
+<main class="app">
+  <div class="mapwrap">
+    <div id="map" aria-label="Mapa"></div>
+    <div class="mapbar" id="mapbar" hidden>
+      <span id="mapbarTxt">Edició: arrossega la ruta des de qualsevol punt o mou els punts de pas. Toca un punt per treure'l, o toca el mapa perquè la ruta hi passi.</span>
+    </div>
+  </div>
+
+  <aside class="panel">
+    <nav class="tabs" role="tablist">
+      <button type="button" data-tab="plan" class="on" role="tab">Planifica</button>
+      <button type="button" data-tab="saved" role="tab">Rutes desades</button>
+    </nav>
+
+    <section id="tab-plan">
+      <form id="f" autocomplete="off">
+        <fieldset>
+          <legend>Vehicle</legend>
+          <div class="seg veh" id="vehSeg">
+            <label><input type="radio" name="veh" value="moto" checked><span><img src="img/moto.png" alt="">Street Triple</span></label>
+            <label><input type="radio" name="veh" value="car"><span><img src="img/car.png" alt="">370Z</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Sortida</legend>
+          <div class="search">
+            <input id="startQ" type="search" placeholder="Poble, adreça o lloc" aria-label="Cerca la sortida">
+            <button type="button" class="ghost" id="startGPS">Ubicació actual</button>
+          </div>
+          <div class="results" id="startRes"></div>
+          <div class="chosen" id="startSel">Tria la sortida: cerca-la, fes servir la ubicació actual o toca el mapa.</div>
+          <div class="favs" id="favs"></div>
+          <button type="button" class="link" id="favSave" hidden>Desa la sortida com a favorita</button>
+        </fieldset>
+
+        <fieldset class="row2">
+          <label>Dia i hora de sortida<input type="datetime-local" id="when"></label>
+          <label>Autonomia ara (km)<input type="number" id="fuel" min="0" max="900" step="5" inputmode="numeric"></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Tipus de ruta</legend>
+          <div class="seg">
+            <label><input type="radio" name="type" value="circ" checked><span>Circular</span></label>
+            <label><input type="radio" name="type" value="lin"><span>Lineal</span></label>
+          </div>
+          <div id="endBox" hidden>
+            <div class="search"><input id="endQ" type="search" placeholder="Destí" aria-label="Cerca el destí"></div>
+            <div class="results" id="endRes"></div>
+            <div class="chosen" id="endSel">Tria el destí (cerca o toca el mapa).</div>
+          </div>
+        </fieldset>
+
+        <fieldset id="hoursBox">
+          <legend>Durada <output id="hoursOut">2 h 00 min</output></legend>
+          <input type="range" id="hours" min="0.5" max="10" step="0.25" value="2">
+        </fieldset>
+
+        <fieldset>
+          <legend>Grau de corbes</legend>
+          <div class="seg">
+            <label><input type="radio" name="lvl" value="1"><span>Suau</span></label>
+            <label><input type="radio" name="lvl" value="2" checked><span>Revirada</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset id="apprBox">
+          <legend>Allunyar-se abans de les corbes <output id="apprOut">0 km</output></legend>
+          <input type="range" id="appr" min="0" max="200" step="5" value="0">
+          <label class="inline">Direcció
+            <select id="dir">
+              <option value="">Qualsevol</option><option value="0">Nord</option><option value="45">Nord-est</option>
+              <option value="90">Est</option><option value="135">Sud-est</option><option value="180">Sud</option>
+              <option value="225">Sud-oest</option><option value="270">Oest</option><option value="315">Nord-oest</option>
+            </select>
+          </label>
+          <div id="linkBox" class="links" hidden>
+            <div><span class="lbl">Anada</span>
+              <div class="seg sm"><label><input type="radio" name="lo" value="fast" checked><span>Ràpida</span></label><label><input type="radio" name="lo" value="scenic"><span>Pintoresca</span></label></div></div>
+            <div><span class="lbl">Tornada</span>
+              <div class="seg sm"><label><input type="radio" name="lb" value="fast" checked><span>Ràpida</span></label><label><input type="radio" name="lb" value="scenic"><span>Pintoresca</span></label></div></div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Punts de pas (opcional)</legend>
+          <div class="search"><input id="wpQ" type="search" placeholder="Afegeix un poble o lloc" aria-label="Cerca un punt de pas"></div>
+          <div class="results" id="wpRes"></div>
+          <ol class="wps" id="wpList"></ol>
+        </fieldset>
+
+        <details class="more">
+          <summary>Més opcions</summary>
+          <label class="check"><input type="checkbox" id="tolls" checked> Evitar peatges</label>
+          <label>Punts per etapa a Google Maps
+            <select id="maxWp"><option value="9">9 (app de Google Maps)</option><option value="3">3 (navegador del mòbil)</option></select></label>
+          <label>Densitat de punts de pas
+            <select id="density"><option value="normal" selected>Normal (cada ~6 km, segueix millor la ruta)</option>
+              <option value="baixa">Baixa (cada ~10 km)</option><option value="mbaixa">Molt baixa (cada ~15 km, menys etapes)</option></select></label>
+        </details>
+
+        <button type="submit" class="primary" id="go">Proposa 3 rutes</button>
+        <p class="muted" id="linNote" hidden>En una ruta lineal, l'app et proposa tres durades: la directa i dues de més llargues per carreteres de corbes.</p>
+      </form>
+
+      <div class="status" id="status" hidden role="status">
+        <span class="spin" aria-hidden="true"></span><span id="statusTxt">Calculant…</span>
+        <button type="button" class="ghost" id="cancel">Atura</button>
+      </div>
+      <div class="err" id="err" hidden></div>
+
+      <div id="alts"></div>
+      <div id="detail"></div>
+    </section>
+
+    <section id="tab-saved" hidden>
+      <div class="savedHead">
+        <p id="syncTxt" class="muted"></p>
+        <div class="btnrow">
+          <button type="button" class="ghost" id="exportBtn">Exporta l'historial</button>
+          <label class="ghost filebtn">Importa<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+        </div>
+      </div>
+      <ul class="saved" id="savedList"></ul>
+    </section>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/services.js"></script>
+<script src="js/generator.js"></script>
+<script src="js/stages.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
