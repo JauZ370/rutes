@@ -62,7 +62,8 @@
       legEnds.push(coords.length - 1);
     }
     return { coords, man, legEnds, time: d.trip.summary.time * TIME_FACTOR, km: d.trip.summary.length, engine: 'Valhalla',
-      hasToll: !!(d.trip.summary.has_toll || d.trip.legs.some(l => l.summary && l.summary.has_toll)) };
+      hasToll: !!(d.trip.summary.has_toll || d.trip.legs.some(l => l.summary && l.summary.has_toll)),
+      hasFerry: !!(d.trip.summary.has_ferry || d.trip.legs.some(l => l.summary && l.summary.has_ferry)) };
   }
 
   async function routeOSRM(pts) {
@@ -114,7 +115,7 @@
 
   function concatRoutes(parts) {
     const coords = [], man = [], legEnds = [];
-    let time = 0, km = 0, hasToll = false;
+    let time = 0, km = 0, hasToll = false, hasFerry = false;
     const warnings = new Set();
     for (const r of parts) {
       const off = coords.length ? coords.length - 1 : 0;
@@ -125,8 +126,9 @@
       time += r.time; km += r.km;
       if (r.warning) warnings.add(r.warning);
       if (r.hasToll) hasToll = true;
+      if (r.hasFerry) hasFerry = true;
     }
-    return { coords, man, legEnds, time, km, hasToll, warnings: [...warnings] };
+    return { coords, man, legEnds, time, km, hasToll, hasFerry, warnings: [...warnings] };
   }
 
   /* Carreteres (OpenStreetMap, via Overpass) amb la seva curvatura, i poblacions grans per evitar-les.
@@ -226,57 +228,82 @@
     return tile;
   }
 
-  /* Fitxer de trams de Catalunya (data/catalunya.js), carregat a demanda amb una etiqueta <script>
-     perquè funcioni també obrint index.html com a fitxer. */
-  let catP = null;
-  function loadCatalunya() {
-    if (catP) return catP;
-    catP = new Promise(res => {
-      if (window.RC_TRAMS) return res(window.RC_TRAMS);
+  /* Fitxers de trams generats amb tools/pbf_trams.py, carregats a demanda amb una etiqueta <script>
+     (així funciona també obrint index.html com a fitxer). Només es baixen si la zona de la ruta hi toca. */
+  const DATASETS = [
+    // boxes: zona que el fitxer cobreix, incloent-hi el mar del costat (no té carreteres i no cal anar-les a buscar)
+    { key: 'catalunya', src: 'data/catalunya.js', boxes: [[40.45, 0.1, 42.9, 3.4], [39.8, 0.9, 42.5, 4.5]], get: () => window.RC_TRAMS },
+    // la resta es desen a window.RC_DATA[clau]
+    { key: 'pirineus', src: 'data/pirineus.js', boxes: [[42.3, 0.3, 43.65, 3.4], [42.3, 3.0, 43.2, 4.5]] },
+    { key: 'arago', src: 'data/arago-navarra-rioja.js', boxes: [[39.8, -1.9, 42.95, 0.8], [41.9, -3.15, 43.35, -0.75]] },
+    { key: 'cantabric', src: 'data/cantabric.js', boxes: [[42.85, -7.2, 43.7, -3.15], [42.45, -3.45, 43.45, -1.7], [43.4, -7.6, 44.3, -1.5]] },
+    { key: 'canaries', src: 'data/canaries.js', boxes: [[27.0, -18.6, 29.9, -13.0]] },
+  ];
+  for (const d of DATASETS) if (!d.get) d.get = () => window.RC_DATA && window.RC_DATA[d.key];
+  const dsP = {};
+  function loadDataset(ds) {
+    if (dsP[ds.key]) return dsP[ds.key];
+    dsP[ds.key] = new Promise(res => {
+      if (ds.get()) return res(ds.get());
       const sc = document.createElement('script');
-      sc.src = 'data/catalunya.js';
-      sc.onload = () => res(window.RC_TRAMS || null);
+      sc.src = ds.src;
+      sc.onload = () => res(ds.get() || null);
       sc.onerror = () => res(null);
       document.head.appendChild(sc);
     }).then(D => {
       if (!D) return null;
       const trams = D.trams.map(x => ({ a: [x[0], x[1]], b: [x[2], x[3]], m: [x[4], x[5]], km: x[6], i: x[7], c: x[8], d: x[9], t: x[10], u: x[11], r: D.refs[x[12]] }));
       const towns = D.towns.map(x => ({ p: [x[0], x[1]], r: x[2], name: x[3] }));
-      return { bbox: D.bbox, trams, towns, built: D.built };
+      return { key: ds.key, bbox: D.bbox, boxes: ds.boxes, trams, towns, built: D.built };
     });
-    return catP;
+    return dsP[ds.key];
+  }
+  const loadCatalunya = () => loadDataset(DATASETS[0]);
+  const inBB = (bb, p) => p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3];
+  const touches = (bb, s, w, n, e) => !(n < bb[0] || s > bb[2] || e < bb[1] || w > bb[3]);
+  // Fracció d'un rectangle coberta pels fitxers carregats (graella 9×9).
+  function coverage(sets, s, w, n, e) {
+    let k = 0;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) {
+      const p = [s + (n - s) * i / 8, w + (e - w) * j / 8];
+      if (sets.some(d => d.boxes.some(b => inBB(b, p)))) k++;
+    }
+    return k / 81;
   }
 
-  /* Trams i poblacions dins d'un radi. Dins de Catalunya, del fitxer; fora, d'Overpass per quadrícules. */
+  /* Trams i poblacions dins d'un radi: dels fitxers (Catalunya, Pirineus nord i Andorra) on n'hi ha;
+     fora, d'Overpass per quadrícules. Els trams repetits a la frontera es descarten. */
   async function loadZone(center, radiusKm, onProgress) {
     const dLat = radiusKm / 111, dLon = radiusKm / (111 * Math.cos(center[0] * Math.PI / 180));
     const s = center[0] - dLat, n = center[0] + dLat, w = center[1] - dLon, e = center[1] + dLon;
     const inBox = (p) => p[0] > s && p[0] < n && p[1] > w && p[1] < e;
-    const cat = typeof document !== 'undefined' ? await loadCatalunya() : null;
-    if (cat) {
-      const [cs, cw, cn, ce] = cat.bbox;
-      if (s >= cs && n <= cn && w >= cw && e <= ce) {
-        return { trams: cat.trams.filter(t => inBox(t.m)), towns: cat.towns.filter(t => inBox(t.p)), failed: false, source: 'catalunya' };
-      }
+    const sets = typeof document === 'undefined' ? [] :
+      (await Promise.all(DATASETS.filter(d => d.boxes.some(b => touches(b, s, w, n, e))).map(loadDataset))).filter(Boolean);
+    const trams = [], towns = [], seen = new Set(), tseen = new Set();
+    const addT = x => { const k = x.m[0].toFixed(3) + ',' + x.m[1].toFixed(3) + x.r; if (!seen.has(k)) { seen.add(k); trams.push(x); } };
+    const addP = x => { const k = x.p[0].toFixed(2) + ',' + x.p[1].toFixed(2); if (!tseen.has(k)) { tseen.add(k); towns.push(x); } };
+    // Si la major part de la zona és dins dels fitxers, n'hi ha prou: les vores (Aragó, França més al nord…)
+    // no paguen els minuts d'esperar Overpass, que sovint no respon.
+    if (sets.length && coverage(sets, s, w, n, e) >= 0.6) {
+      for (const d of sets) { for (const x of d.trams) if (inBox(x.m)) addT(x); for (const x of d.towns) if (inBox(x.p)) addP(x); }
+      return { trams, towns, failed: false, source: sets.map(d => d.key).join('+') };
     }
-    const trams = [], towns = [];
     let failed = false;
     for (let ti = Math.floor(s / TILE); ti <= Math.floor(n / TILE); ti++) {
       for (let tj = Math.floor(w / TILE); tj <= Math.floor(e / TILE); tj++) {
-        // Si la quadrícula és dins de Catalunya, la traiem del fitxer.
-        if (cat) {
-          const [cs, cw, cn, ce] = cat.bbox;
-          if (ti * TILE >= cs && (ti + 1) * TILE <= cn && tj * TILE >= cw && (tj + 1) * TILE <= ce) {
-            const inT = p => p[0] >= ti * TILE && p[0] < (ti + 1) * TILE && p[1] >= tj * TILE && p[1] < (tj + 1) * TILE;
-            for (const x of cat.trams) if (inT(x.m) && inBox(x.m)) trams.push(x);
-            for (const x of cat.towns) if (inT(x.p)) towns.push(x);
-            continue;
+        const ts = ti * TILE, tw = tj * TILE, tn = ts + TILE, te = tw + TILE;
+        if (sets.length && coverage(sets, ts, tw, tn, te) >= 0.5) {
+          const inT = p => p[0] >= ts && p[0] < tn && p[1] >= tw && p[1] < te;
+          for (const d of sets) {
+            for (const x of d.trams) if (inT(x.m) && inBox(x.m)) addT(x);
+            for (const x of d.towns) if (inT(x.p)) addP(x);
           }
+          continue;
         }
         const t = await loadTile(ti, tj, onProgress);
         if (!t) { failed = true; continue; }
-        for (const x of t.trams) if (inBox(x.m)) trams.push(x);
-        for (const x of t.towns) towns.push(x);
+        for (const x of t.trams) if (inBox(x.m)) addT(x);
+        for (const x of t.towns) addP(x);
       }
     }
     return { trams, towns, failed, source: 'overpass' };

@@ -202,7 +202,7 @@
       let len = 0;
       for (let d = 0.05; d <= 8; d += 0.05) {
         if (k - d < 0 || k + d > end) break;
-        if (dist(pointAtKm(c, cu, k - d).p, pointAtKm(c, cu, k + d).p) < 0.04) len = d; else break;
+        if (dist(pointAtKm(c, cu, k - d).p, pointAtKm(c, cu, k + d).p) < 0.06) len = d; else break;
       }
       if (len >= minKm) {
         const prev = out[out.length - 1];

@@ -46,6 +46,15 @@
   const pinIcon = (cls, txt = '') => L.divIcon({ className: '', html: `<div class="pin ${cls}">${esc(txt)}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
   const dotIcon = L.divIcon({ className: '', html: '<div class="dot"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
   const fixSize = () => setTimeout(() => map.invalidateSize(), 50);
+  /* Mòbil: mostrar o amagar el mapa fixat a dalt. */
+  function showMap(on) {
+    const w = $('.mapwrap');
+    w.classList.toggle('min', !on);
+    $('#mapToggle').textContent = on ? 'Amaga el mapa' : 'Mostra el mapa';
+    $('#mapToggle').setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on) fixSize();
+  }
+  $('#mapToggle').addEventListener('click', () => showMap($('.mapwrap').classList.contains('min')));
   window.addEventListener('resize', fixSize);
   fixSize();
 
@@ -245,6 +254,24 @@
     };
   }
 
+  /* Varietat: recordem les carreteres proposades des de cada sortida (aquest aparell, 30 dies) perquè
+     la següent petició en proposi d'altres. "Proposa'n 3 més" evita totes les vistes fins ara. */
+  const SEEN = 'apprutes.seen';
+  const seenKey = p => p.start.map(v => v.toFixed(2)).join(',') + '|' + p.type + '|' + p.level;
+  function loadSeen() { try { return JSON.parse(localStorage.getItem(SEEN) || '{}'); } catch (e) { return {}; } }
+  function getSeen(p) { const s = loadSeen()[seenKey(p)]; return s && Date.now() - s.t < 30 * 864e5 ? s.refs : []; }
+  function addSeen(p, refs) {
+    const all = loadSeen(), k = seenKey(p), prev = getSeen(p);
+    all[k] = { t: Date.now(), refs: [...new Set([...refs, ...prev])].slice(0, 24) };
+    try { localStorage.setItem(SEEN, JSON.stringify(all)); } catch (e) { /* res */ }
+  }
+  let moreMode = false;
+  $('#alts').addEventListener('click', e => {
+    if (e.target.id !== 'moreBtn') return;
+    moreMode = true;
+    $('#f').requestSubmit();
+  });
+
   $('#f').addEventListener('submit', async e => {
     e.preventDefault();
     if (st.busy) return;
@@ -253,9 +280,14 @@
     if (p.type === 'linear' && !p.end) return showErr('Tria el destí de la ruta lineal.');
     savePrefs(); hideErr();
     st.cancel = false;
+    // Sempre evitem una mica el que ja s'ha proposat; amb "Proposa'n 3 més", també el que hi ha a la pantalla.
+    const shown = moreMode ? st.alts.flatMap(a => a.refs || []) : [];
+    p.avoidRefs = [...new Set([...getSeen(p), ...shown])];
+    moreMode = false;
     setBusy(true, 'Preparant…');
     try {
       const alts = await RC.generate(p, setStatus, () => st.cancel);
+      addSeen(p, alts.flatMap(a => a.refs || []));
       st.params = p; st.alts = alts; st.savedId = null; st.editing = false; st.undo = [];
       selectAlt(0, true);
       $('#alts').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -287,7 +319,7 @@
           
           ${a.warnings.map(w => `<p class="warn">${esc(w)}</p>`).join('')}
         </span>
-      </button>`).join('');
+      </button>`).join('') + '<button type="button" class="ghost more" id="moreBtn">Proposa\'n 3 més</button>';
   }
   $('#alts').addEventListener('click', e => {
     const b = e.target.closest('.alt'); if (!b) return;
@@ -302,6 +334,7 @@
 
   function selectAlt(i, fit) {
     st.sel = i;
+    if ($('.mapwrap').classList.contains('min')) showMap(true);
     computeStages();
     renderAlts(); renderDetail(); drawRoutes(fit); renderPlan();
   }
@@ -340,7 +373,7 @@
         }
       }
     }
-    if (fit) map.fitBounds(line.getBounds(), { padding: [24, 24] });
+    if (fit) { map.invalidateSize(); map.fitBounds(line.getBounds(), { padding: [24, 24] }); }
   }
 
   /* ---------- Edició ---------- */

@@ -46,8 +46,14 @@
   }
 
   /* ---------- Trams i recorreguts ---------- */
+  // Només carreteres de veritat: amb codi (BV-5031, C-17, GI-542…) o que es diguin "Carretera…".
+  // Així no s'agafen carrers ni accessos locals (p. ex. "Carrer del Maresme").
+  // Referència de carretera: 1-4 majúscules i un número (BV-1221, D 618, CG-4, NA-150, AS-15, TF-436…).
+  const ROAD_REF = /^[A-Z]{1,4}[- ]\d/;
+  // Fora: pistes forestals i camins municipals sense classificar d'Aragó (SC-…), sovint sense asfaltar.
+  const isRoad = t => !!t.r && !/pista|forest|^SC-/i.test(t.r) && (ROAD_REF.test(t.r) || (/^(Carretera|Route)\b/i.test(t.r) && !/cementiri|subestaci|urbanitz|pol[ií]gon|polideportiu|f[àa]brica|club|c[àa]mping/i.test(t.r)));
   function tramOk(t, level) {
-    if (t.d > 0 || t.u > 0.3 || t.km < 0.8) return false;
+    if (t.d > 0 || t.u > 0.3 || t.km < 0.8 || !isRoad(t)) return false;
     if (level === 2) return t.i >= RC.G_REV;
     return t.i < RC.G_REV && t.c <= 4; // suau: carreteres principals, comarcals o autovies
   }
@@ -107,10 +113,13 @@
   /* PLANIFICADOR: combina 1-3 recorreguts candidats i n'estima la llargada total (trams + enllaços en línia
      recta × 1,35) abans de demanar cap ruta. Es queda amb les combinacions que encaixen amb la llargada
      buscada i tenen més part del grau triat. bias: rumb preferit (per repartir les propostes). */
-  function planLoops(S, E, runs, loopKm, bias, kMax) {
+  function planLoops(S, E, runs, loopKm, bias, kMax, avoid, rnd) {
     const reach = loopKm * 0.45;
+    // avoid: carreteres ja proposades abans (es penalitzen perquè surtin alternatives noves);
+    // rnd: una mica d'atzar perquè cada petició no doni sempre exactament el mateix.
     const pool = runs.filter(r => RC.dist(S, r.mid) < reach && r.km < loopKm * 0.8)
-      .map(r => ({ r, s: r.w * (bias == null ? 1 : Math.exp(-((RC.angDiff(RC.brg(S, r.mid), bias) / 55) ** 2))) }))
+      .map(r => ({ r, s: r.w * (bias == null ? 1 : Math.exp(-((RC.angDiff(RC.brg(S, r.mid), bias) / 55) ** 2)))
+        * (avoid && avoid.has(r.ref) ? 0.25 : 1) * (rnd ? 0.75 + 0.5 * rnd() : 1) }))
       .sort((a, b) => b.s - a.s).slice(0, 9).map(x => x.r);
     const combos = [];
     const n = pool.length;
@@ -133,7 +142,8 @@
         }
         est += RC.dist(prev, E) * 1.35;
         const fit = Math.exp(-((((est / loopKm) - 1) / 0.22) ** 2));
-        out.push({ runs: legs, est, share: runKm / est, score: fit * (runKm / est) * (1 + 0.05 * legs.length) });
+        const seen = avoid ? legs.filter(r => avoid.has(r.ref)).length : 0;
+        out.push({ runs: legs, est, share: runKm / est, score: fit * (runKm / est) * (1 + 0.05 * legs.length) * Math.pow(0.4, seen) });
       }
     }
     return out.sort((a, b) => b.score - a.score);
@@ -217,20 +227,44 @@
     const loopKm = L.speed * loopT / 3600;
     let dir = p.dir;
     if (dir == null && p.wps.length) dir = RC.circMeanBearing(S, p.wps);
-    const bearings = dir == null ? [0, 60, 120, 180, 240, 300] : [dir - 40, dir, dir + 40].map(b => (b + 360) % 360);
+    const avoid = new Set(p.avoidRefs || []), rnd = Math.random;
+    const rot = dir == null ? Math.floor(rnd() * 60) : Math.round((rnd() - 0.5) * 20);
+    const bearings = (dir == null ? [0, 60, 120, 180, 240, 300] : [dir - 40, dir, dir + 40]).map(b => (b + rot + 360) % 360);
     const outWps = sep ? p.wps.filter(w => RC.dist(S, w) < D * 0.8) : [];
     const loopWps = p.wps.filter(w => !outWps.includes(w));
 
     prog('Preparant les carreteres de la zona…');
-    const zone = await RC.loadZone(S, D + loopKm * 0.5 + 5, prog);
+    const zone = await RC.loadZone(S, D * 1.3 + loopKm * 0.5 + 5, prog);
     if (zone.failed) warn.push(ZONE_FAIL);
     const towns = zone.towns, runs = buildRuns(zone.trams, p.level);
-
     const kMax = RC.clamp(Math.round(loopKm / 30), 1, 3);
+
+    /* Amb aproximació: la volta comença sobre una carretera bona que sigui a la distància demanada i en
+       aquella direcció (mai un punt en línia recta, que pot caure al mar o en una zona sense carreteres). */
+    const startFor = new Map();
+    function loopStart(b) {
+      if (!sep) return S;
+      if (startFor.has(b)) return startFor.get(b);
+      let best = null, bs = 0;
+      for (const r of runs) {
+        const d = RC.dist(S, r.mid);
+        if (d < 0.7 * D || d > 1.3 * D || RC.angDiff(RC.brg(S, r.mid), b) > 35) continue;
+        let around = 0; // bones carreteres a l'abast de la volta
+        for (const q of runs) if (RC.dist(r.mid, q.mid) < loopKm * 0.4) around += q.w;
+        const sc = around * (avoid.has(r.ref) ? 0.5 : 1);
+        if (sc > bs) { bs = sc; best = r.mid; }
+      }
+      startFor.set(b, best);
+      return best;
+    }
+
     async function build(b, km) {
-      const C = RC.dest(S, b, D + km / 1.4 / (2 * Math.PI)), E = sep ? RC.dest(S, b, D) : S;
-      const plans = planLoops(E, E, runs, km, b, kMax);
+      const E = loopStart(b);
+      if (!E) throw new Error('Cap carretera adequada en aquesta direcció');
+      const C = RC.dest(E, b, km / 1.4 / (2 * Math.PI));
+      const plans = planLoops(E, E, runs, km, b, kMax, avoid, rnd);
       const plan = plans[0];
+      if (!plan && sep) throw new Error("Cap tram adequat prop del punt d'arribada");
       const ctl = [{ p: E, kind: sep ? 'link' : 'start', leg: 'loop' }];
       const items = [];
       if (plan) {
@@ -250,6 +284,7 @@
       for (const it of items) ctl.push({ ...it, leg: 'loop' });
       ctl.push({ p: E, kind: sep ? 'link' : 'end', leg: 'loop' });
       const res = await routeControls(ctl, opts);
+      if (res.hasFerry) throw new Error('Ruta amb ferri');
       return { b, r: km, E, loopCtl: ctl, res, runs: plan ? plan.runs : [], ev: evaluate(res, loopT, sep ? null : S, sep ? 0 : 3, towns, p.level) };
     }
 
@@ -290,6 +325,8 @@
       cancelled(isC);
       const fx = await fixSpurs(c.loopCtl, c.res, opts, prog);
       if (fx.res.time < 0.55 * loopT && order.length - order.indexOf(c) > 3 - alts.length) continue;
+      // Mai una ruta massa curta (p. ex. si en treure mitges voltes s'ha quedat en res): millor 2 propostes que 1 de buida.
+      if (fx.res.km < Math.max(8, 0.35 * loopKm) || fx.res.time < 0.35 * loopT) continue;
       if (alts.some(a => sameRoute(a.res, fx.res))) continue; // dues propostes iguals: només una
       // Varietat: si ja hi ha una proposta amb les mateixes carreteres principals, la saltem
       // (mentre quedin prou candidates per arribar a 3).
@@ -305,10 +342,13 @@
           { p: c.E, kind: 'link', leg: 'loop' }, ...fx.controls.slice(1, -1),
           { p: c.E, kind: 'link', leg: 'back' }, { p: S, kind: 'end', leg: 'back' }];
         full = await routeControls(controls, opts);
+        // Durada total (anada + volta + tornada): si es passa de molt, millor una altra proposta.
+        if (full.hasFerry || (full.time > 1.5 * target && order.length - order.indexOf(c) > 3 - alts.length)) continue;
       }
       const names = c.runs.map(r => r.ref).filter(Boolean);
-      const title = 'Cap al ' + dirName(c.b) + (names.length ? ' · ' + [...new Set(names)].slice(0, 3).join(', ') : '');
+      const dn = dirName(c.b), title = (/^[ao]/.test(dn) ? "Cap a l'" : 'Cap al ') + dn + (names.length ? ' · ' + [...new Set(names)].slice(0, 3).join(', ') : '');
       alts.push(finish(full, controls, title, fx.warning ? [...warn, fx.warning] : warn, towns, p.level));
+      alts[alts.length - 1].refs = [...new Set(names)];
     }
     return alts;
   }
@@ -336,6 +376,7 @@
     const zone = await RC.loadZone(lerp(0.5), Math.min(d / 2 + wMax + 5, 80), prog);
     const zw = zone.failed ? [ZONE_FAIL] : [];
     const towns = zone.towns, runs = buildRuns(zone.trams, p.level);
+    const avoidL = new Set(p.avoidRefs || []);
     const alts = [finish(direct, directCtl, 'Directa', zw, towns, p.level)];
 
     async function build(sd, target) {
@@ -347,7 +388,7 @@
         const f = proj(run.mid);
         if (f < 0.05 || f > 0.95 || side(run.mid) !== sd) continue;
         const off = RC.dist(run.mid, lerp(f)), want = w * Math.sin(Math.PI * f);
-        cands.push({ run, f, s: run.w * Math.exp(-(((off - want) / (0.45 * w + 2)) ** 2)) });
+        cands.push({ run, f, s: run.w * Math.exp(-(((off - want) / (0.45 * w + 2)) ** 2)) * (avoidL.has(run.ref) ? 0.25 : 1) * (0.75 + 0.5 * Math.random()) });
       }
       cands.sort((a, b) => b.s - a.s);
       const chosen = [];
@@ -364,6 +405,7 @@
       }
       const ctl = mk(list);
       const res = await routeControls(ctl, opts);
+      if (res.hasFerry) throw new Error('Ruta amb ferri');
       return { sd, ctl, res, runs: chosen.map(x => x.run), ev: evaluate(res, target, S, 3, towns, p.level) };
     }
 
@@ -385,6 +427,7 @@
       const names = [...new Set(c.runs.map(r => r.ref).filter(Boolean))].slice(0, 3).join(', ');
       alts.push(finish(fx.res, fx.controls, (k ? 'Llarga' : 'Amb desviament') + (names ? ' · ' + names : ''),
         fx.warning ? [...zw, fx.warning] : zw, towns, p.level));
+      alts[alts.length - 1].refs = [...new Set(c.runs.map(r => r.ref).filter(Boolean))];
     }
     return alts;
   }
