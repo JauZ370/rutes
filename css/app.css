@@ -15,7 +15,7 @@
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; }
 body { background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; overflow-x: clip; }
 h2, h3, legend, .brand, .tabs button, .primary { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; }
 button, input, select { font: inherit; color: inherit; }
@@ -29,19 +29,31 @@ button, input, select { font: inherit; color: inherit; }
 .acct button { background: transparent; border: 1px solid #ffffff55; color: #fff; border-radius: 999px; padding: 6px 12px; min-height: 36px; cursor: pointer; }
 .acct .who { opacity: .85; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.app { display: grid; grid-template-columns: minmax(0, 1fr); }
-.mapwrap { position: sticky; top: 52px; z-index: 1; height: 44vh; min-height: 260px; }
+/* Mòbil: el mapa queda fixat a dalt, per sobre del tauler, i es pot amagar. */
+:root { --mapH: 42vh; }
+.app { display: block; }
+.mapwrap { position: sticky; top: 52px; z-index: 5; height: var(--mapH); min-height: 240px; box-shadow: 0 2px 8px #0004; }
+.mapwrap.min { height: 0; min-height: 0; }
+.mapwrap.min #map, .mapwrap.min .mapbar { visibility: hidden; }
+.maptoggle { position: absolute; left: 50%; bottom: -18px; transform: translateX(-50%); z-index: 600; border: 0; border-radius: 999px;
+  background: #000; color: #fff; font: 600 13px Inter, sans-serif; padding: 8px 14px; min-height: 36px; cursor: pointer; box-shadow: 0 1px 4px #0006; }
+.mapwrap.min .maptoggle { bottom: -40px; }
+#alts, #detail, .stage, #err { scroll-margin-top: calc(70px + var(--mapH)); }
 #map { position: absolute; inset: 0; background: var(--soft); }
 .mapbar { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 500; background: #15191dee; color: #fff;
   padding: 8px 12px; border-radius: 10px; font-size: 14px; }
-.panel { position: relative; z-index: 2; background: var(--panel); padding: 0 16px 40px; }
+.panel { position: relative; z-index: 1; background: var(--panel); padding: 24px 16px 40px; }
 @media (min-width: 900px) {
-  .app { grid-template-columns: 420px minmax(0, 1fr); height: calc(100vh - 52px); }
-  .panel { order: -1; overflow-y: auto; border-right: 1px solid var(--line); }
-  .mapwrap { top: 0; height: 100%; }
+  .app { display: grid; grid-template-columns: 420px minmax(0, 1fr); height: calc(100vh - 52px); }
+  .panel { order: -1; overflow-y: auto; border-right: 1px solid var(--line); padding-top: 0; }
+  .mapwrap, .mapwrap.min { top: 0; height: 100%; box-shadow: none; }
+  .mapwrap.min #map { visibility: visible; }
+  .maptoggle { display: none; }
+  #alts, #detail, .stage, #err { scroll-margin-top: 70px; }
 }
 
-.tabs { position: sticky; top: 0; z-index: 3; display: flex; gap: 4px; padding: 10px 0; background: var(--panel); }
+.tabs { display: flex; gap: 4px; padding: 10px 0; background: var(--panel); }
+@media (min-width: 900px) { .tabs { position: sticky; top: 0; z-index: 3; } }
 .tabs button { flex: 1; min-height: 44px; border: 0; border-radius: 10px; background: var(--soft); font-size: 19px; font-weight: 600; cursor: pointer; }
 .tabs button.on { background: var(--ink); color: var(--bg); }
 
@@ -108,6 +120,7 @@ input[type=range] { width: 100%; accent-color: var(--red); min-height: 32px; }
 #alts { display: grid; gap: 8px; margin-top: 16px; }
 .alt { display: grid; grid-template-columns: 8px 1fr; gap: 12px; width: 100%; text-align: left; padding: 12px; border: 1px solid var(--line);
   border-radius: var(--r); background: var(--bg); cursor: pointer; }
+.more { width: 100%; font-weight: 600; }
 .alt.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .alt .sw { border-radius: 4px; }
 .alt > span:last-child { display: block; }
