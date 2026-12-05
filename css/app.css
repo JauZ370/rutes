@@ -62,7 +62,7 @@ legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; font-size: 20
 legend output { font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; color: var(--blue); }
 fieldset > *:not(legend) { clear: both; }
 label { display: block; font-size: 14px; color: var(--muted); }
-input[type=search], input[type=number], input[type=datetime-local], select {
+input[type=search], input[type=number], input[type=datetime-local], input[type=time], input[type=date], #tName, #wkRoad, select {
   width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px; color: var(--ink); }
 input:focus-visible, select:focus-visible, button:focus-visible, .seg input:focus-visible + span { outline: 3px solid var(--blue); outline-offset: 2px; }
 input[type=range] { width: 100%; accent-color: var(--red); min-height: 32px; }
@@ -273,3 +273,30 @@ dialog#doneDlg::backdrop { background: #0009; }
 .acts2 { display: flex; gap: 6px; flex: none; }
 .favd { color: #e0a800; font-size: 20px; padding: 0 6px; }
 .lbl2 { font-weight: 600; margin: 6px 0 0 !important; }
+.ghost.wide { width: 100%; margin: 12px 0 0; }
+.pick { margin: 12px 0 0; padding: 12px; border: 2px solid var(--blue); border-radius: 12px; display: grid; gap: 6px; }
+.pick p { margin: 0; font-size: 15px; }
+.pick .meta { font-size: 14px; color: var(--muted); }
+.pick .btnrow { margin: 6px 0 0; flex-wrap: wrap; }
+
+/* ---------- Viatges ---------- */
+.tabs button { font-size: 17px; padding: 0 4px; }
+.blk { display: block; margin: 10px 0 0; font-weight: 600; }
+.blk input { margin-top: 4px; }
+.tdays { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tdays > li { border: 1px solid var(--line); border-left: 6px solid var(--dc); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+.tdays .hd { display: flex; align-items: baseline; gap: 10px; }
+.tdays .hd h3 { margin: 0; }
+.tdays .hd .link { margin-left: auto; }
+.tdays p { margin: 0; font-size: 14px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.row3 label { font-size: 13px; }
+.row3 input, .row3 select { margin-top: 4px; width: 100%; }
+.tres { display: grid; grid-template-columns: 10px 1fr; gap: 4px 8px; align-items: start; padding: 8px; border-radius: 10px; background: var(--soft); font-size: 14px; }
+.tres .sw { width: 10px; height: 100%; min-height: 18px; border-radius: 4px; grid-row: span 3; }
+.tres.old { opacity: .75; }
+.tres .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.tres .warn { grid-column: 2; }
+#tGen { margin-top: 12px; }
+.tripban { display: grid; gap: 6px; padding: 10px 12px; margin: 0 0 10px; border-radius: 12px; background: light-dark(#eef4ff, #14243d); font-size: 14px; }
+.tripban .acts { display: flex; gap: 8px; flex-wrap: wrap; }
