@@ -203,6 +203,15 @@ L'app divideix la ruta en trams per carretera (BV-1221, B-122…). Si tornes a p
 - Filtres per vegades, valoració i vehicle.
 - Llista de trams, on pots canviar la valoració o esborrar-los, i llista de sortides.
 
+### Valorar una carretera sense sortida registrada
+
+1. A **Historial**, toca **Valora una carretera**. Serveix per a carreteres que ja coneixes però de les quals no tens cap sortida registrada a l'app.
+2. Toca al mapa on comença la carretera i després on acaba. L'app hi traça el camí en blau i en mostra el nom, els km i si és suau o revirada.
+3. Si el camí no segueix la carretera que vols, toca un punt al mig de la carretera bona (en pots posar tants com calgui). **Desfés el punt** treu l'últim.
+4. Posa-hi les estrelles i, si vols, etiquetes, i toca **Desa la valoració**.
+
+Al mapa i a la llista surt com la resta de trams (a la llista hi diu "valorada a mà") i compta per a les propostes igual que les altres valoracions. Si després hi fas una sortida i la marques com a feta, se li sumen les vegades. Al filtre **Vegades**, **Amb sortides registrades** amaga les valorades a mà.
+
 ### Només entre setmana
 
 A l'Historial hi ha la llista de zones i carreteres que vols evitar els dissabtes, diumenges i festius de Catalunya (els festius locals no hi són). Pots afegir-hi:

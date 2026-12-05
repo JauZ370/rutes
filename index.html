@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=5">
+<link rel="stylesheet" href="css/app.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -178,7 +178,7 @@
     <section id="tab-hist" hidden>
       <p class="hstats" id="hStats"></p>
       <div class="filters">
-        <label>Vegades<select id="fFreq"><option value="1">Totes</option><option value="2">2 o més</option><option value="3">3 o més</option><option value="5">5 o més</option></select></label>
+        <label>Vegades<select id="fFreq"><option value="0">Totes</option><option value="1">Amb sortides registrades</option><option value="2">2 o més</option><option value="3">3 o més</option><option value="5">5 o més</option></select></label>
         <label>Valoració<select id="fStars"><option value="0">Totes</option><option value="3">3★ o més</option><option value="4">4★ o més</option><option value="5">5★</option><option value="-2">1-2★ (a evitar)</option><option value="-1">Sense valorar</option></select></label>
         <label>Vehicle<select id="fVeh"><option value="">Tots dos</option><option value="moto">Street Triple</option><option value="car">370Z</option></select></label>
       </div>
@@ -186,6 +186,17 @@
         <span><i style="background:#0b7a4b"></i>5★</span><span><i style="background:#5bb35b"></i>4★</span><span><i style="background:#e0b000"></i>3★</span>
         <span><i style="background:#ef7d22"></i>2★</span><span><i style="background:#d7261e"></i>1★</span><span><i style="background:#8a96a3"></i>Sense valorar</span>
         <span class="lw">Més gruix: més vegades</span>
+      </div>
+
+      <button type="button" class="ghost wide" id="pickBtn">Valora una carretera</button>
+      <div class="pick" id="pickBox" hidden>
+        <p id="pickTxt"></p>
+        <div id="pickForm"></div>
+        <div class="btnrow">
+          <button type="button" class="ghost" id="pickUndo">Desfés el punt</button>
+          <button type="button" class="ghost" id="pickCancel">Cancel·la</button>
+          <button type="button" class="savebtn" id="pickSave" disabled>Desa la valoració</button>
+        </div>
       </div>
 
       <h2 class="hh">Trams</h2>
@@ -243,13 +254,13 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="js/geo.js?v=5"></script>
-<script src="js/services.js?v=5"></script>
-<script src="js/history.js?v=5"></script>
-<script src="js/extras.js?v=5"></script>
-<script src="js/generator.js?v=5"></script>
-<script src="js/stages.js?v=5"></script>
-<script src="js/store.js?v=5"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/geo.js?v=6"></script>
+<script src="js/services.js?v=6"></script>
+<script src="js/history.js?v=6"></script>
+<script src="js/extras.js?v=6"></script>
+<script src="js/generator.js?v=6"></script>
+<script src="js/stages.js?v=6"></script>
+<script src="js/store.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>
