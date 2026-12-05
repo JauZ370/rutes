@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=3">
+<link rel="stylesheet" href="css/app.css?v=5">
 </head>
 <body>
 <header class="top">
@@ -119,6 +119,18 @@
           <ol class="wps" id="wpList"></ol>
         </fieldset>
 
+        <fieldset>
+          <legend>Dinar (opcional)</legend>
+          <label class="check"><input type="checkbox" id="lunchOn"> Vull parar a dinar</label>
+          <div class="row2" id="lunchBox" hidden>
+            <label>Cap a les<input type="time" id="lunchAt" value="14:00" step="900"></label>
+            <label>Durada de la parada<select id="lunchMin"><option value="45">45 min</option><option value="60">1 h</option>
+              <option value="75" selected>1 h 15 min</option><option value="90">1 h 30 min</option><option value="120">2 h</option></select></label>
+          </div>
+          <label id="lunchPlaceBox" hidden>On
+            <select id="lunchPlace"><option value="">On em toqui (suggeriments per on passi)</option></select></label>
+          <p class="muted" id="lunchNote" hidden>Quan triïs la ruta, et suggerirem pobles amb restaurants per on passaràs a aquella hora, o podràs buscar un lloc concret.</p>
+        </fieldset>
         <details class="more">
           <summary>Més opcions</summary>
           <label class="check"><input type="checkbox" id="tolls" checked> Evitar peatges</label>
@@ -152,6 +164,15 @@
         </div>
       </div>
       <ul class="saved" id="savedList"></ul>
+
+      <h2 class="hh">Restaurants preferits</h2>
+      <p class="muted">Quan vulguis parar a dinar, els que quedin a prop de la ruta sortiran primer. També en pots triar un a Planifica perquè la ruta hi passi.</p>
+      <ul class="trams" id="restList"></ul>
+      <div class="wkadd">
+        <span class="lbl">Afegeix un restaurant</span>
+        <div class="search"><input id="restQ" type="search" placeholder="Nom del restaurant i poble" aria-label="Cerca un restaurant"></div>
+        <div class="results" id="restRes"></div>
+      </div>
     </section>
 
     <section id="tab-hist" hidden>
@@ -222,12 +243,13 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="js/geo.js?v=3"></script>
-<script src="js/services.js?v=3"></script>
-<script src="js/history.js?v=3"></script>
-<script src="js/generator.js?v=3"></script>
-<script src="js/stages.js?v=3"></script>
-<script src="js/store.js?v=3"></script>
-<script src="js/app.js?v=3"></script>
+<script src="js/geo.js?v=5"></script>
+<script src="js/services.js?v=5"></script>
+<script src="js/history.js?v=5"></script>
+<script src="js/extras.js?v=5"></script>
+<script src="js/generator.js?v=5"></script>
+<script src="js/stages.js?v=5"></script>
+<script src="js/store.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
 </body>
 </html>

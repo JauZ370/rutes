@@ -216,6 +216,43 @@ Si la sortida és en cap de setmana o festiu, a **Planifica** apareix un avís s
 
 ---
 
+## Part 6. Temps, gasolineres, dinar i compartir (fase 3)
+
+Quan tries una ruta, a sota hi ha l'apartat **Al llarg de la ruta**.
+
+### Temps previst
+
+Previsió d'Open-Meteo als punts de la ruta, a l'hora que hi passaràs (comptant les parades). Avisa de pluja, risc de gel (3 °C o menys), neu i ratxes de vent fortes (55 km/h amb la moto, 80 amb el cotxe). Només arriba a 15 dies vista.
+
+### Gasolineres
+
+- Gasolineres a menys d'1 km de la ruta: amb **98** si vas amb el 370Z, amb **95** si vas amb la moto. Per a cada una, el preu i si serà oberta quan hi passis.
+- Si l'autonomia que has posat no arriba, et suggereix la més barata oberta dels últims 60 km abans de quedar-te sense marge. Amb **Afegeix la parada** (o **Para-hi**) s'afegeix a la ruta, amb 10 minuts de parada.
+- Dades del Ministeri per a Espanya i del Ministère de l'Économie per a França, actualitzades cada poques hores. Andorra no publica els preus i no hi surt.
+
+### Dinar
+
+1. A **Planifica**, marca **Vull parar a dinar** i tria l'hora i quanta estona.
+2. En triar la ruta, surten els pobles amb restaurants per on passaràs cap a aquella hora (d'OpenStreetMap). Toca **Para-hi** en un restaurant, o busca un lloc concret.
+3. La parada talla l'etapa de Google Maps: l'etapa següent comença després de dinar, i les hores de pas ja compten la parada.
+
+**Restaurants preferits:**
+
+- **Desar-ne:** toca l'estrella ☆ al costat d'un restaurant de la llista per dinar o al mapa. També els pots buscar a **Desades → Restaurants preferits**.
+- **A la llista per dinar:** quan la ruta hi passa a menys de 5 km, surten primer, amb l'hora a què hi passaràs.
+- **Fer que la ruta hi passi:** a **Planifica → Dinar → On**, tria'n un. La ruta hi passarà i serà la parada per dinar.
+- **Com a punt de pas:** des de la llista de preferits, sense que sigui la parada per dinar.
+
+Els restaurants surten d'OpenStreetMap: en poden faltar i no se sap si obren aquell dia. Truca abans. Si el servidor tarda, espera mig minut.
+
+Les parades (dinar o benzina) es veuen al mapa amb una **D** o una **B**. Es poden treure des de l'apartat corresponent o en mode **Retoca la ruta**, tocant el punt.
+
+### Compartir
+
+El botó **Comparteix** obre el menú de compartir del mòbil (WhatsApp, correu…) amb el resum de la ruta i l'enllaç de Google Maps de cada etapa. Si l'aparell no el té, el text es copia. Per passar la ruta exacta a un altre GPS, fes servir **Descarrega GPX**.
+
+---
+
 ## Si alguna cosa no funciona
 
 | Què passa | Què fer |
@@ -244,6 +281,7 @@ Si la sortida és en cap de setmana o festiu, a **Planifica** apareix un avís s
 - `js/services.js`: serveis externs (rutes, cerca de llocs, carreteres).
 - `js/generator.js`: el generador de rutes.
 - `js/stages.js`: etapes, enllaços de Google Maps i GPX.
+- `js/extras.js`: temps, gasolineres, dinar i text per compartir.
 - `js/history.js`: historial de trams, valoracions i llista "només entre setmana".
 - `js/store.js`: desament (local o Firebase).
 - `js/app.js`: el funcionament de la pantalla.
