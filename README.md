@@ -235,7 +235,7 @@ Previsió d'Open-Meteo als punts de la ruta, a l'hora que hi passaràs (comptant
 
 ### Gasolineres
 
-- Gasolineres a menys d'1 km de la ruta: amb **98** si vas amb el 370Z, amb **95** si vas amb la moto. Per a cada una, el preu i si serà oberta quan hi passis.
+- Gasolineres a menys d'1 km de la ruta amb el carburant triat a **Planifica → Carburant**: per defecte, **98** amb el 370Z i **95** amb la moto. Es pot canviar a 95, 98 o dièsel (per exemple, amb un cotxe de lloguer) i queda desat amb la ruta. Per a cada una, el preu i si serà oberta quan hi passis.
 - Si l'autonomia que has posat no arriba, et suggereix la més barata oberta dels últims 60 km abans de quedar-te sense marge. Amb **Afegeix la parada** (o **Para-hi**) s'afegeix a la ruta, amb 10 minuts de parada.
 - Dades del Ministeri per a Espanya i del Ministère de l'Économie per a França, actualitzades cada poques hores. Andorra no publica els preus i no hi surt.
 
