@@ -331,5 +331,5 @@
     } catch (e) { return null; }
   }
 
-  Object.assign(RC, { route, concatRoutes, loadZone, loadCatalunya, search, reverse, sleep });
+  Object.assign(RC, { route, concatRoutes, loadZone, loadCatalunya, search, reverse, sleep, getJSON, overpass });
 })(window.RC = window.RC || {});

@@ -31,9 +31,12 @@
     const c = res.coords, { cu, tc } = timeline(res), total = cu[c.length - 1];
     const S = SPACING[opt.density] || 6, maxWp = opt.maxWp || 9;
     const cands = [];
+    const stops = []; // parades (dinar, benzina): tallen l'etapa i endarrereixen les hores següents
     (res.controlIdx || []).forEach((ix, k) => {
       if (k === 0 || k === controls.length - 1) return;
-      cands.push({ km: cu[Math.min(ix, c.length - 1)], must: true, kind: controls[k].kind });
+      const km = cu[Math.min(ix, c.length - 1)], ct = controls[k];
+      cands.push({ km, must: true, kind: ct.kind, name: ct.name });
+      if (ct.stopMin) stops.push({ km, sec: ct.stopMin * 60, kind: ct.kind, name: ct.name });
     });
     // Dins de poblacions grans no cal fixar el camí: que Google Maps triï el més ràpid.
     const urban = km => opt.towns && opt.towns.length && RC.inTowns(RC.pointAtKm(c, cu, km).p, opt.towns);
@@ -52,7 +55,8 @@
       if (x.km < 0.8 || total - x.km < 0.8) continue;
       const prev = kept[kept.length - 1];
       if (prev && x.km - prev.km < 0.5) {
-        if (x.must && !prev.must) { kept[kept.length - 1] = x; last = x.km; }
+        const isStop = y => y.kind === 'lunch' || y.kind === 'fuel';
+        if ((x.must && !prev.must) || (isStop(x) && !isStop(prev))) { kept[kept.length - 1] = x; last = x.km; }
         continue;
       }
       if (x.must || x.km - last >= S) { kept.push(x); last = x.km; }
@@ -71,19 +75,28 @@
     const pins = filled.map(x => { const a = RC.pointAtKm(c, cu, x.km); return { ...x, p: a.p, i: a.i }; });
 
     const pts = [...pins, { km: total, p: c[c.length - 1], i: c.length - 1, kind: 'end' }];
-    const nSt = Math.ceil(pts.length / (maxWp + 1));
+    // Primer es talla a cada parada; després, cada tros en etapes de maxWp punts de pas com a màxim.
+    const parts = [];
+    let cur = [];
+    for (const x of pts) { cur.push(x); if (x.kind === 'lunch' || x.kind === 'fuel') { parts.push(cur); cur = []; } }
+    if (cur.length) parts.push(cur);
+    const delay = (km, incl) => stops.reduce((s, x) => s + ((incl ? x.km <= km + 0.01 : x.km < km - 0.01) ? x.sec : 0), 0);
     const stages = [];
-    let from = { km: 0, p: c[0], i: 0 }, idx = 0;
-    for (let s = 0; s < nSt; s++) {
-      const size = Math.ceil((pts.length - idx) / (nSt - s));
-      const grp = pts.slice(idx, idx + size);
-      idx += size;
-      const to = grp[grp.length - 1];
-      stages.push({ n: s + 1, from, to, wps: grp.slice(0, -1), km: to.km - from.km,
-        t0: timeAtKm(c, cu, tc, from.km), t1: timeAtKm(c, cu, tc, to.km), i0: from.i, i1: to.i });
-      from = to;
+    let from = { km: 0, p: c[0], i: 0 };
+    for (const part of parts) {
+      const nSt = Math.ceil(part.length / (maxWp + 1));
+      let idx = 0;
+      for (let s = 0; s < nSt; s++) {
+        const size = Math.ceil((part.length - idx) / (nSt - s));
+        const grp = part.slice(idx, idx + size);
+        idx += size;
+        const to = grp[grp.length - 1];
+        stages.push({ n: stages.length + 1, from, to, wps: grp.slice(0, -1), km: to.km - from.km,
+          t0: timeAtKm(c, cu, tc, from.km) + delay(from.km, true), t1: timeAtKm(c, cu, tc, to.km) + delay(to.km, false), i0: from.i, i1: to.i });
+        from = to;
+      }
     }
-    return { pins, stages, total, cu, tc };
+    return { pins, stages, total, cu, tc, stops, stopSec: stops.reduce((s, x) => s + x.sec, 0) };
   }
 
   function gmapsUrl(st, navigate) {
@@ -114,5 +127,5 @@
     return { km, stage: st ? st.n : 1 };
   }
 
-  Object.assign(RC, { makeStages, gmapsUrl, wazeUrl, gpx, fuelCheck, timeline });
+  Object.assign(RC, { makeStages, gmapsUrl, wazeUrl, gpx, fuelCheck, timeline, timeAtKm });
 })(window.RC = window.RC || {});

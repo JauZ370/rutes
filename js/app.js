@@ -15,7 +15,7 @@
 
   const st = { start: null, end: null, wps: [], favs: [], alts: [], sel: -1, editing: false, undo: [],
     params: null, staged: null, busy: false, cancel: false, savedId: null,
-    trams: [], prepped: [], wk: [] }; // fase 2: historial de trams i llista "només entre setmana"
+    trams: [], prepped: [], wk: [], rests: [] }; // fase 2: historial de trams i llista "només entre setmana"
 
   /* ---------- Mapa ---------- */
   const map = L.map('map', { zoomControl: true }).setView([41.62, 2.0], 9);
@@ -79,7 +79,8 @@
   /* ---------- Preferències del formulari ---------- */
   function savePrefs() {
     const p = { veh: radio('veh'), type: radio('type'), lvl: radio('lvl'), hours: $('#hours').value, appr: $('#appr').value,
-      dir: $('#dir').value, lo: radio('lo'), lb: radio('lb'), tolls: $('#tolls').checked, maxWp: $('#maxWp').value, density: $('#density').value };
+      dir: $('#dir').value, lo: radio('lo'), lb: radio('lb'), tolls: $('#tolls').checked, maxWp: $('#maxWp').value, density: $('#density').value,
+      lunchOn: $('#lunchOn').checked, lunchAt: $('#lunchAt').value, lunchMin: $('#lunchMin').value };
     try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { /* sense emmagatzematge */ }
   }
   function loadPrefs() {
@@ -96,6 +97,9 @@
     if (p.tolls != null) $('#tolls').checked = p.tolls;
     if (p.maxWp) $('#maxWp').value = p.maxWp;
     if (p.density && $(`#density option[value="${p.density}"]`)) $('#density').value = p.density;
+    if (p.lunchOn != null) $('#lunchOn').checked = p.lunchOn;
+    if (p.lunchAt) $('#lunchAt').value = p.lunchAt;
+    if (p.lunchMin) $('#lunchMin').value = p.lunchMin;
   }
 
   function defaultWhen() {
@@ -107,6 +111,8 @@
   const whenDate = () => { const v = $('#when').value; const d = v ? new Date(v) : new Date(); return isNaN(d) ? new Date() : d; };
 
   function syncForm() {
+    $('#lunchBox').hidden = $('#lunchNote').hidden = !$('#lunchOn').checked;
+    $('#lunchPlaceBox').hidden = !$('#lunchOn').checked || !st.rests.length;
     $('#hoursOut').textContent = RC.fmtDur(+$('#hours').value * 3600);
     $('#apprOut').textContent = $('#appr').value + ' km';
     const lin = radio('type') === 'lin';
@@ -121,7 +127,7 @@
     if (e.target.name === 'veh') $('#fuel').value = AUTONOMY[radio('veh')];
     if (e.target.name === 'type') renderPlan();
     if (e.target.id === 'when') renderWk();
-    if (['maxWp', 'density', 'fuel', 'when'].includes(e.target.id) && st.sel >= 0) { computeStages(); renderDetail(); drawRoutes(false); }
+    if (['maxWp', 'density', 'fuel', 'when', 'lunchOn', 'lunchAt', 'lunchMin', 'lunchPlace'].includes(e.target.id) && st.sel >= 0) { computeStages(); renderDetail(); drawRoutes(false); }
   });
 
   /* ---------- Cerca de llocs ---------- */
@@ -258,6 +264,19 @@
       exclude: weekendExclusion(), rated: st.prepped
     };
   }
+  /* Restaurant preferit triat per dinar: és un punt de pas més, que després es converteix en la parada. */
+  function withLunchPlace(p) {
+    const id = $('#lunchOn').checked && $('#lunchPlace').value, r = id && st.rests.find(x => x.id === id);
+    if (!r) return p;
+    p.lunchRest = { p: [r.lat, r.lon], name: r.name };
+    p.wps = [...p.wps, p.lunchRest.p]; p.wpNames = [...p.wpNames, r.name];
+    return p;
+  }
+  function markLunchStop(a, lr) {
+    let best = null, bd = 0.3;
+    for (const c of a.controls) { const d = RC.dist(c.p, lr.p); if (c.kind !== 'start' && c.kind !== 'end' && d < bd) { bd = d; best = c; } }
+    if (best) Object.assign(best, { kind: 'lunch', name: lr.name, stopMin: +$('#lunchMin').value });
+  }
 
   /* Varietat: recordem les carreteres proposades des de cada sortida (aquest aparell, 30 dies) perquè
      la següent petició en proposi d'altres. "Proposa'n 3 més" evita totes les vistes fins ara. */
@@ -280,7 +299,7 @@
   $('#f').addEventListener('submit', async e => {
     e.preventDefault();
     if (st.busy) return;
-    const p = readParams();
+    const p = withLunchPlace(readParams());
     if (!p.start) return showErr('Tria primer el punt de sortida.');
     if (p.type === 'linear' && !p.end) return showErr('Tria el destí de la ruta lineal.');
     savePrefs(); hideErr();
@@ -293,7 +312,7 @@
     try {
       const alts = await RC.generate(p, setStatus, () => st.cancel);
       addSeen(p, alts.flatMap(a => a.refs || []));
-      alts.forEach(a => { a.known = RC.knownOn(a.res.coords, st.prepped); });
+      alts.forEach(a => { a.known = RC.knownOn(a.res.coords, st.prepped); if (p.lunchRest) markLunchStop(a, p.lunchRest); });
       st.params = p; st.alts = alts; st.savedId = null; st.savedRides = []; st.editing = false; st.undo = [];
       selectAlt(0, true);
       $('#alts').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -369,6 +388,7 @@
       L.polyline(seg, { color: '#111', weight: 6, opacity: 0.85, dashArray: '2 8', interactive: false }).addTo(lyRoutes);
       L.marker(seg[Math.floor(seg.length / 2)], { icon: L.divIcon({ className: '', html: '<div class="moltpin" title="Tram molt revirat">' + MOLT_ICON + '</div>', iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false }).addTo(lyRoutes);
     }
+    drawExtrasOnMap(a);
     if (!st.editing && st.staged) {
       let n = 0;
       for (const sg of st.staged.stages) {
@@ -393,7 +413,7 @@
     lyEdit.clearLayers();
     if (!st.editing) return;
     const a = st.alts[st.sel];
-    const cls = { start: ['s', 'S'], end: ['e', 'F'], user: ['u', 'P'], auto: ['a', ''], link: ['l', ''] };
+    const cls = { start: ['s', 'S'], end: ['e', 'F'], user: ['u', 'P'], auto: ['a', ''], link: ['l', ''], lunch: ['d', 'D'], fuel: ['f', 'B'] };
     a.controls.forEach((c, k) => {
       if (a.controls.findIndex(x => samePt(x.p, c.p)) !== k) return; // punts repetits (sortida = arribada): un sol marcador
       const [cl, tx] = cls[c.kind] || ['a', ''];
@@ -404,7 +424,7 @@
         a.controls.forEach(x => { if (samePt(x.p, old)) x.p = [ll.lat, ll.lng]; });
         reroute();
       });
-      if (c.kind === 'auto' || c.kind === 'user') {
+      if (['auto', 'user', 'lunch', 'fuel'].includes(c.kind)) {
         m.on('click', () => {
           const pop = L.popup({ offset: [0, -8] }).setLatLng(c.p)
             .setContent('<div class="popbtns"><button data-a="del">Treu aquest punt</button></div>').openOn(map);
@@ -495,12 +515,14 @@
       <div class="detail">
         <h2>${esc(a.title)}${a.edited ? ' · retocada' : ''}</h2>
         <div class="nums"><span><b>${RC.fmtKm(a.res.km)}</b></span><span><b>${RC.fmtDur(a.res.time)}</b> de conducció</span>
-          <span>sortida ${at(0)} · arribada ~${at(a.res.time)}</span></div>
+          <span>sortida ${at(0)} · arribada ~${at(a.res.time + S.stopSec)}</span>
+          ${S.stops.length ? `<span>${S.stops.map(x => `${x.kind === 'lunch' ? 'dinar' : 'benzina'} ${RC.fmtDur(x.sec)}`).join(' + ')} de parades</span>` : ''}</div>
         ${fuel ? `<div class="fuel">Amb ${fuelKm} km d'autonomia no arribes amb marge: reposta abans del km ${Math.round(fuel.km)} (etapa ${fuel.stage})${veh === 'car' ? ' en una gasolinera amb 98' : ''}.</div>` : ''}
         <div class="btnrow">
           <button type="button" class="ghost ${st.editing ? 'on' : ''}" id="editBtn">${st.editing ? 'Acaba el retoc' : 'Retoca la ruta'}</button>
           <button type="button" class="ghost" id="undoBtn" ${st.undo.length ? '' : 'disabled'}>Desfés</button>
           <button type="button" class="ghost" id="gpxBtn">Descarrega GPX</button>
+          <button type="button" class="ghost" id="shareBtn">Comparteix</button>
           <button type="button" class="ghost" id="doneBtn">Marca-la com a feta</button>
         </div>
         ${knownHtml(a)}
@@ -508,12 +530,14 @@
           <input id="saveName" data-sel="${st.sel}" value="${esc(name)}" aria-label="Nom de la ruta">
           <button type="submit">${st.savedId ? 'Actualitza' : 'Desa'}</button>
         </form>
+        ${extrasShell()}
         <h3>Etapes per a Google Maps</h3>
         <p class="muted">Obre cada etapa en arribar al final de l'anterior: Google Maps sortirà d'on siguis. Els punts de pas ja fixen les carreteres; si Google es desvia, posa la densitat de punts en "Normal" (a Més opcions).</p>
         ${st.params.avoidTolls ? `<div class="tip">Els enllaços de Google Maps no poden indicar "evitar peatges". Perquè no agafi autopistes de peatge entre punt i punt, a Google Maps obre <b>Opcions de ruta</b> i activa <b>Evita els peatges</b> i <b>Recorda la configuració</b>. Només cal fer-ho un cop.</div>` : ''}
         <ol class="stages">${S.stages.map(sg => `
           <li class="stage">
             <div class="hd"><h3>Etapa ${sg.n}</h3><span class="eta">${at(sg.t0)} → ${at(sg.t1)}</span></div>
+            ${stopAfter(sg)}
             <div class="nums"><span>${RC.fmtKm(sg.km)}</span><span>${RC.fmtDur(sg.t1 - sg.t0)}</span><span>${sg.wps.length} punts de pas</span></div>
             <a class="go" href="${esc(RC.gmapsUrl(sg, true))}" target="_blank" rel="noopener">Navega amb Google Maps</a>
             <div class="sub">
@@ -526,6 +550,7 @@
           </li>`).join('')}
         </ol>
       </div>`;
+    renderExtras(); loadExtras();
   }
 
   $('#detail').addEventListener('click', async e => {
@@ -533,6 +558,11 @@
     if (t.id === 'editBtn') setEditing(!st.editing);
     else if (t.id === 'undoBtn') undo();
     else if (t.id === 'doneBtn') doneFromDetail();
+    else if (t.id === 'shareBtn') shareRoute();
+    else if (t.dataset.stop != null) addStop(t.dataset.stop, +t.dataset.i);
+    else if (t.dataset.unstop != null) removeStop(+t.dataset.unstop);
+    else if (t.dataset.favr != null) saveRestFromLunch(+t.dataset.favr);
+    else if (t.dataset.favstop != null) { const r = st.rests.find(x => x.id === t.dataset.favstop); if (r) addStopAt([r.lat, r.lon], 'lunch', r.name); }
     else if (t.id === 'gpxBtn') {
       const a = st.alts[st.sel];
       const name = ($('#saveName') && $('#saveName').value) || a.title;
@@ -575,7 +605,7 @@
         linkOut: p.linkOut, linkBack: p.linkBack, avoidTolls: p.avoidTolls,
         start: ptObj(p.start, p.startName), end: ptObj(p.end, p.endName),
         wps: p.wps.map((w, i) => ptObj(w, p.wpNames[i])) },
-      controls: a.controls.map(c => ({ lat: c.p[0], lon: c.p[1], kind: c.kind, leg: c.leg || 'loop' })),
+      controls: a.controls.map(c => ({ lat: c.p[0], lon: c.p[1], kind: c.kind, leg: c.leg || 'loop', ...(c.name ? { name: c.name } : {}), ...(c.stopMin ? { stopMin: c.stopMin } : {}) })),
       poly: RC.encode6(a.res.coords),
       man: a.res.man.map(m => ({ b: m.b, e: m.e, t: Math.round(m.t), s: m.street || '' })),
       controlIdx: a.res.controlIdx, km: a.res.km, time: a.res.time, curv: a.curv, level: a.level || 2, hasToll: !!a.res.hasToll,
@@ -593,7 +623,7 @@
       controlIdx: d.controlIdx, legEnds: (d.controlIdx || []).slice(1), time: d.time, km: d.km, hasToll: !!d.hasToll, warnings: [] };
     const towns = (d.towns || []).map(t => ({ p: [t.lat, t.lon], r: t.r }));
     const pr = RC.routeProfile(res, towns);
-    const alt = { title: d.title || d.name, controls: (d.controls || []).map(c => ({ p: [c.lat, c.lon], kind: c.kind, leg: c.leg })),
+    const alt = { title: d.title || d.name, controls: (d.controls || []).map(c => ({ p: [c.lat, c.lon], kind: c.kind, leg: c.leg, name: c.name, stopMin: c.stopMin })),
       res, towns, profile: pr, curv: pr.idx, level: d.level || 2, edited: d.edited,
       warnings: d.hasToll ? ['Aquesta ruta té algun tram de peatge.'] : [] };
     alt.known = RC.knownOn(res.coords, st.prepped);
@@ -652,9 +682,297 @@
     const f = e.target.files[0]; if (!f) return;
     try {
       const n = await RC.store.importAll(JSON.parse(await f.text()));
-      toast(`${n} rutes importades.`); loadSaved(); loadFavs(); loadTrams(); loadWk();
+      toast(`${n} rutes importades.`); loadSaved(); loadFavs(); loadTrams(); loadWk(); loadRests();
     } catch (err) { toast("El fitxer no és una còpia vàlida de l'historial."); }
     e.target.value = '';
+  });
+
+  /* ================= Fase 3: temps, gasolineres, dinar, parades i compartir ================= */
+  const clockAt = t => RC.fmtClock(new Date(whenDate().getTime() + t * 1000));
+  const clockD = d => RC.fmtClock(d);
+  const eur = v => v.toFixed(3).replace('.', ',') + ' €/l';
+  // El Ministeri dona els noms en majúscules: "REPSOL · SANT LLORENÇ SAVALL" → "Repsol · Sant Llorenç Savall".
+  const cap = s => String(s || '').toLowerCase().replace(/(^|[\s'(-])\p{L}/gu, m => m.toUpperCase());
+  const stName = s => [cap(s.brand), cap(s.town)].filter(Boolean).join(' · ') || 'Gasolinera';
+  const OPEN_TXT = { true: '<span class="okc">oberta</span>', false: '<span class="badc">tancada</span>', null: '<span class="muted">horari desconegut</span>' };
+
+  function extrasShell() { return '<section class="extras" id="extras" aria-live="polite"></section>'; }
+
+  function xKeys(a) {
+    const S = st.staged, w = $('#when').value;
+    const base = Math.round(a.res.time) + '|' + a.res.coords.length + '|' + S.stops.map(x => Math.round(x.km) + ':' + x.sec).join(',');
+    return { weather: base + '|' + w, fuel: base + '|' + w + '|' + st.params.vehicle,
+      lunch: $('#lunchOn').checked ? base + '|' + w + '|' + $('#lunchAt').value : null };
+  }
+  function loadExtras() {
+    const a = st.alts[st.sel];
+    if (!a || !st.staged) return;
+    a.x = a.x || {};
+    const K = xKeys(a), t0 = whenDate(), stops = st.staged.stops, veh = st.params.vehicle;
+    const run = (name, key, fn, after) => {
+      if (!key) { a.x[name] = null; return; }
+      if (a.x[name] && a.x[name].key === key) return;
+      const slot = a.x[name] = { key, state: 'loading' };
+      fn().then(d => { slot.state = 'ok'; slot.data = d; return after && after(d, slot); })
+        .catch(e => { console.warn(name, e); slot.state = 'err'; slot.err = e.message || String(e); })
+        .finally(() => { if (a.x[name] === slot && st.alts[st.sel] === a) { renderExtras(); drawRoutes(false); } });
+    };
+    run('weather', K.weather, () => RC.weatherAlong(a.res, t0, stops, veh));
+    run('fuel', K.fuel, () => RC.stationsAlong(a.res, veh, t0, stops));
+    run('lunch', K.lunch, () => RC.lunchAlong(a.res, t0, $('#lunchAt').value, stops), async (d, slot) => {
+      // Els restaurants sense poble a OSM: busquem el nom del poble dels primers grups.
+      for (const g of (d.towns || []).slice(0, 4)) {
+        if (g.town) continue;
+        const r = await RC.reverse(g.p);
+        if (r) g.town = r.split(', ').pop();
+        if (a.x.lunch === slot && st.alts[st.sel] === a) renderExtras();
+      }
+    });
+  }
+
+  function renderExtras() {
+    const box = $('#extras'), a = st.alts[st.sel];
+    if (!box || !a) return;
+    const x = a.x || {};
+    box.innerHTML = `<h3>Al llarg de la ruta</h3>${weatherHtml(x.weather)}${lunchHtml(a, x.lunch)}${fuelHtml(a, x.fuel)}`;
+    const q = $('#lunchQ');
+    if (q) setupSearch(q, $('#lunchRes'), o => addStopAt(o.p, 'lunch', o.name.split(',')[0]));
+  }
+  const xbox = (cls, head, body) => `<div class="xbox ${cls}"><h4>${head}</h4>${body}</div>`;
+  const loadingTxt = (x, what) => !x || x.state === 'loading' ? `<p class="muted">Carregant ${what}…</p>` : x.state === 'err' ? `<p class="warn">No s'han pogut carregar ${what}. Torna-ho a provar d'aquí a una estona.</p>` : null;
+
+  function weatherHtml(w) {
+    const head = 'Temps previst';
+    const l = loadingTxt(w, 'la previsió');
+    if (l) return xbox('wxb', head, l);
+    const d = w.data;
+    if (d.tooFar) return xbox('wxb', head, '<p class="muted">La previsió només arriba a 15 dies vista. Torna-ho a mirar més a prop del dia.</p>');
+    if (!d.rows.length) return xbox('wxb', head, '<p class="muted">Sense previsió per a aquestes hores.</p>');
+    const by = f => d.rows.filter(r => r.flags.includes(f)), kmT = r => `km ${Math.round(r.km)}`;
+    const warn = [];
+    const neu = by('neu'), pl = by('pluja'), gel = by('gel'), vent = by('vent');
+    if (neu.length) warn.push(`Neu prevista cap a les ${clockD(neu[0].at)} (${kmT(neu[0])}).`);
+    if (pl.length) warn.push(`Pluja probable: ${pl.slice(0, 3).map(r => `${clockD(r.at)}, ${kmT(r)} (${r.pp} %)`).join('; ')}.`);
+    if (gel.length) { const m = gel.reduce((x, y) => (y.temp < x.temp ? y : x)); warn.push(`Risc de gel: ${Math.round(m.temp)} °C cap a les ${clockD(m.at)} (${kmT(m)}).`); }
+    if (vent.length) { const m = vent.reduce((x, y) => (y.gust > x.gust ? y : x)); warn.push(`Ratxes de vent fortes: fins a ${Math.round(m.gust)} km/h cap a les ${clockD(m.at)} (${kmT(m)}).`); }
+    const tmin = Math.min(...d.rows.map(r => r.temp)), tmax = Math.max(...d.rows.map(r => r.temp));
+    return xbox('wxb', head, `
+      ${warn.length ? warn.map(t => `<p class="warn">${esc(t)}</p>`).join('') : `<p class="okc">Sense pluja ni vent fort previstos. Entre ${Math.round(tmin)} i ${Math.round(tmax)} °C.</p>`}
+      <div class="wxw"><table class="wx"><thead><tr><th>Hora</th><th>Km</th><th colspan="2">Cel</th><th>Pluja</th><th>Ratxes</th></tr></thead><tbody>
+      ${d.rows.map(r => `<tr class="${r.flags.length ? 'fl' : ''}"><td>${clockD(r.at)}</td><td>${Math.round(r.km)}</td><td title="${esc(r.txt)}">${r.icon}</td>
+        <td>${Math.round(r.temp)} °C</td><td>${r.pp} %</td><td>${Math.round(r.gust)} km/h</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="muted small">Open-Meteo, a l'hora prevista de pas${st.staged.stops.length ? ', comptant les parades' : ''}.</p>`);
+  }
+
+  function lunchHtml(a, l) {
+    const S = st.staged, stop = S.stops.find(x => x.kind === 'lunch');
+    if (!l && !stop) return '';
+    const head = 'Dinar';
+    let top = '';
+    if (stop) {
+      const ci = a.controls.findIndex(c => c.kind === 'lunch');
+      const tArr = RC.timeAtKm(a.res.coords, S.cu, S.tc, stop.km) + RC.stopDelay(S.stops, stop.km);
+      top = `<p class="okc">Parada per dinar a <b>${esc(stop.name || 'el punt triat')}</b>: arribada ~${clockAt(tArr)}, ${RC.fmtDur(stop.sec)}.
+        <button type="button" class="link" data-unstop="${ci}">Treu la parada</button></p>`;
+    }
+    top += favNearHtml(a, stop);
+    const search = `<div class="search"><input id="lunchQ" type="search" placeholder="Busca un restaurant o poble concret" aria-label="Busca on dinar"></div><div class="results" id="lunchRes"></div>`;
+    if (!l) return xbox('lnb', head, top + search);
+    const ld = loadingTxt(l, 'els restaurants');
+    if (ld) return xbox('lnb', head, top + ld + search);
+    const d = l.data, hm = $('#lunchAt').value;
+    let body = '';
+    if (d.outside) body = `<p class="muted">A les ${esc(hm)} ja hauràs acabat la ruta (arribada ~${clockD(d.end)}). Avança l'hora de dinar o fes una ruta més llarga.</p>`;
+    else if (d.failed) body = `<p class="warn">El servidor d'OpenStreetMap no respon ara mateix. Torna-ho a provar d'aquí a una estona, o busca un lloc concret.</p>`;
+    else if (!d.towns.length) body = `<p class="muted">No hi ha restaurants a menys d'1 km de la ruta cap a les ${esc(hm)}. Busca'n un de concret o canvia l'hora.</p>`;
+    else {
+      body = `<p class="muted">Per on passaràs cap a les ${esc(hm)}:</p>` + d.towns.slice(0, 4).map((g, gi) => `
+        <details ${gi === 0 && !stop ? 'open' : ''}><summary><b>${esc(g.town || 'Prop del km ' + Math.round(g.km))}</b> · ~${clockD(g.at)} · ${g.items.length === 1 ? '1 restaurant' : g.items.length + ' restaurants'}</summary>
+          <ul class="xl">${g.items.slice(0, 8).map(r => `<li><span><b>${esc(r.name)}</b>${r.cuisine ? ` · ${esc(r.cuisine)}` : ''} · a ${Math.max(50, Math.round(r.off * 10) * 100)} m de la ruta
+            ${r.phone ? `· <a href="tel:${esc(r.phone.replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''} ${r.web ? `· <a href="${esc(r.web)}" target="_blank" rel="noopener">web</a>` : ''}</span>
+            <span class="acts2">${isFav(r.p) ? '<span class="favd" title="Als teus preferits">★</span>' : `<button type="button" class="ghost sm" data-favr="${d.list.indexOf(r)}" aria-label="Desa ${esc(r.name)} als preferits" title="Desa'l als preferits">☆</button>`}
+            <button type="button" class="ghost sm" data-stop="lunch" data-i="${d.list.indexOf(r)}">Para-hi</button></span></li>`).join('')}</ul>
+        </details>`).join('') + '<p class="muted small">Restaurants d\'OpenStreetMap: en poden faltar i no sabem si obren aquell dia. Truca abans.</p>';
+    }
+    return xbox('lnb', head, top + body + search);
+  }
+
+  function fuelHtml(a, f) {
+    const lbl = RC.fuelLabel(st.params.vehicle), head = `Gasolineres amb ${lbl}`;
+    const ld = loadingTxt(f, 'les gasolineres');
+    if (ld) return xbox('flb', head, ld);
+    const d = f.data, S = st.staged, fuelKm = +$('#fuel').value || 0;
+    const hasStop = S.stops.some(x => x.kind === 'fuel');
+    const sug = RC.suggestStation(d.list, S.total, fuelKm);
+    let top = '';
+    if (hasStop) top = '<p class="okc">Ja hi ha una parada per repostar a la ruta.</p>';
+    else if (sug && sug.none) top = `<p class="warn">No hi ha cap gasolinera amb ${lbl} oberta a menys d'1 km de la ruta abans del km ${Math.round(sug.lim)}. Reposta abans de sortir o retoca la ruta.</p>`;
+    else if (sug) top = `<div class="sug"><span>Reposta a <b>${esc(stName(sug.st))}</b>, km ${Math.round(sug.st.km)}, ~${clockAt(sug.st.t)} · ${eur(sug.st.price)}</span>
+      <button type="button" class="ghost sm" data-stop="fuel" data-i="${d.list.indexOf(sug.st)}">Afegeix la parada</button></div>`;
+    else if (fuelKm) top = `<p class="muted">Amb ${fuelKm} km d'autonomia arribes amb marge.</p>`;
+    const notes = [];
+    if (d.andorra) notes.push("Andorra no publica els preus: les seves gasolineres no hi surten.");
+    if (d.errors.length) notes.push(`No s'han pogut carregar les dades de: ${d.errors.join(', ')}.`);
+    const list = d.list.length ? `<details><summary>${d.list.length === 1 ? '1 gasolinera' : d.list.length + ' gasolineres'} a menys d'1 km de la ruta</summary>
+      <ul class="xl">${d.list.map((s, i) => `<li><span>km ${Math.round(s.km)} · <b>${esc(stName(s))}</b> · ${eur(s.price)} · ${OPEN_TXT[s.open]} a les ${clockAt(s.t)}</span>
+        <button type="button" class="ghost sm" data-stop="fuel" data-i="${i}">Para-hi</button></li>`).join('')}</ul></details>`
+      : `<p class="muted">Cap gasolinera amb ${lbl} a menys d'1 km de la ruta.</p>`;
+    return xbox('flb', head, top + list + notes.map(n => `<p class="muted small">${esc(n)}</p>`).join(''));
+  }
+
+  function stopAfter(sg) {
+    if (sg.to.kind !== 'lunch' && sg.to.kind !== 'fuel') return '';
+    const S = st.staged, x = S.stops.find(y => Math.abs(y.km - sg.to.km) < 0.05);
+    return `<p class="stopline">${sg.to.kind === 'lunch' ? 'Acaba a la parada per dinar' : 'Acaba a la parada per repostar'}${sg.to.name ? ': ' + esc(sg.to.name) : ''}${x ? ` (${RC.fmtDur(x.sec)})` : ''}.</p>`;
+  }
+
+  /* Marcadors al mapa: parades, gasolineres i restaurants. */
+  const fuelIcon = sug => L.divIcon({ className: '', html: `<div class="xpin f${sug ? ' sug' : ''}">B</div>`, iconSize: [20, 20], iconAnchor: [10, 10] });
+  const lunchIcon = L.divIcon({ className: '', html: '<div class="xpin d">D</div>', iconSize: [20, 20], iconAnchor: [10, 10] });
+  function drawExtrasOnMap(a) {
+    const S = st.staged;
+    if (!S) return;
+    if (!st.editing) for (const p of S.pins.filter(x => x.kind === 'lunch' || x.kind === 'fuel')) {
+      L.marker(p.p, { icon: pinIcon(p.kind === 'lunch' ? 'd' : 'f', p.kind === 'lunch' ? 'D' : 'B'), title: p.name || '' })
+        .bindTooltip((p.kind === 'lunch' ? 'Dinar' : 'Benzina') + (p.name ? ': ' + p.name : '')).addTo(lyRoutes);
+    }
+    const x = a.x || {};
+    if (x.fuel && x.fuel.state === 'ok' && !S.stops.some(y => y.kind === 'fuel')) {
+      const d = x.fuel.data, sug = RC.suggestStation(d.list, S.total, +$('#fuel').value || 0);
+      d.list.filter(s => s.open !== false || (sug && sug.st === s)).slice(0, 60).forEach(s => {
+        const i = d.list.indexOf(s), isSug = sug && sug.st === s;
+        L.marker(s.p, { icon: fuelIcon(isSug), zIndexOffset: isSug ? 500 : 0 }).bindPopup(`<div class="tpop"><b>${esc(stName(s))}</b><br>${eur(s.price)} · km ${Math.round(s.km)}<br>${OPEN_TXT[s.open]} a les ${clockAt(s.t)}
+          <div class="popbtns"><button data-stop="fuel" data-i="${i}">Para-hi a repostar</button></div></div>`).addTo(lyRoutes);
+      });
+    }
+    if (x.lunch && x.lunch.state === 'ok' && x.lunch.data.towns && !S.stops.some(y => y.kind === 'lunch')) {
+      const d = x.lunch.data;
+      d.towns.slice(0, 4).flatMap(g => g.items.slice(0, 8)).forEach(r => {
+        L.marker(r.p, { icon: lunchIcon }).bindPopup(`<div class="tpop"><b>${esc(r.name)}</b>${r.cuisine ? '<br>' + esc(r.cuisine) : ''}<br>~${clockD(r.at)}
+          <div class="popbtns"><button data-stop="lunch" data-i="${d.list.indexOf(r)}">Para-hi a dinar</button>${isFav(r.p) ? '' : `<button data-favr="${d.list.indexOf(r)}">Desa'l als preferits</button>`}</div></div>`).addTo(lyRoutes);
+      });
+    }
+  }
+  map.getContainer().addEventListener('click', e => {
+    const f = e.target.closest('[data-favr]');
+    if (f) { map.closePopup(); saveRestFromLunch(+f.dataset.favr); return; }
+    const b = e.target.closest('[data-stop]');
+    if (!b) return;
+    map.closePopup();
+    addStop(b.dataset.stop, +b.dataset.i);
+  });
+
+  /* Parades: un punt de control més, que talla l'etapa i suma el temps de parada. */
+  function addStop(kind, i) {
+    const a = st.alts[st.sel], x = a && a.x && a.x[kind];
+    const it = x && x.data && x.data.list[i];
+    if (!it) return;
+    addStopAt(it.p, kind, kind === 'fuel' ? stName(it) : it.name);
+  }
+  function addStopAt(p, kind, name) {
+    const a = st.alts[st.sel];
+    if (!a || st.busy) return;
+    const ci = a.res.controlIdx, idx = RC.nearestIndex(a.res.coords, p);
+    let m = ci.length - 2;
+    for (let k = 0; k < ci.length - 1; k++) if (idx >= ci[k] && idx < ci[k + 1]) { m = k; break; }
+    pushUndo();
+    const ctl = { p, kind, leg: a.controls[m].leg || 'loop', name, stopMin: kind === 'lunch' ? +$('#lunchMin').value : 10 };
+    const nc = a.controls.slice();
+    nc.splice(m + 1, 0, ctl);
+    a.controls = kind === 'lunch' ? nc.filter(c => c === ctl || c.kind !== 'lunch') : nc;
+    toast(kind === 'lunch' ? 'Afegint la parada per dinar…' : 'Afegint la parada per repostar…');
+    reroute();
+  }
+  function removeStop(ci) {
+    const a = st.alts[st.sel];
+    if (!a || st.busy || !a.controls[ci]) return;
+    pushUndo();
+    a.controls.splice(ci, 1);
+    reroute();
+  }
+
+  /* Compartir: el resum amb els enllaços de les etapes (WhatsApp, correu…). El GPX es baixa a part. */
+  async function shareRoute() {
+    const a = st.alts[st.sel];
+    const name = ($('#saveName') && $('#saveName').value.trim()) || a.title;
+    const text = RC.shareText(name, a, st.staged, whenDate());
+    if (navigator.share) {
+      try { await navigator.share({ title: name, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text); toast("Resum i enllaços copiats: enganxa'ls on vulguis."); }
+    catch (e) { toast("No s'ha pogut compartir."); }
+  }
+
+
+  /* ---------- Restaurants preferits ---------- */
+  async function loadRests() {
+    try { st.rests = await RC.store.list('restaurants'); } catch (e) { st.rests = []; }
+    st.rests.sort((x, y) => x.name.localeCompare(y.name, 'ca'));
+    renderRestList(); renderLunchPlace(); syncForm();
+    if (st.sel >= 0) { renderExtras(); drawRoutes(false); }
+  }
+  const isFav = p => st.rests.some(r => RC.dist([r.lat, r.lon], p) < 0.06);
+  function renderLunchPlace() {
+    const sel = $('#lunchPlace'), v = sel.value;
+    sel.innerHTML = '<option value="">On em toqui (suggeriments per on passi)</option>' +
+      st.rests.map(r => `<option value="${esc(r.id)}">${esc(r.name)}${r.town ? ' (' + esc(r.town) + ')' : ''}</option>`).join('');
+    if (st.rests.some(r => r.id === v)) sel.value = v;
+  }
+  function renderRestList() {
+    $('#restList').innerHTML = st.rests.length ? st.rests.map(r => `<li data-id="${esc(r.id)}">
+      <div class="th"><b>${esc(r.name)}</b>${r.town ? ` <span class="muted">${esc(r.town)}</span>` : ''}</div>
+      ${r.cuisine || r.phone || r.web ? `<span class="meta">${[r.cuisine && esc(r.cuisine), r.phone && `<a href="tel:${esc(r.phone.replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>`, r.web && `<a href="${esc(r.web)}" target="_blank" rel="noopener">web</a>`].filter(Boolean).join(' · ')}</span>` : ''}
+      <span class="acts"><button type="button" class="link" data-wp="1">Afegeix-lo com a punt de pas</button><button type="button" class="link danger" data-delr="1">Treu</button></span>
+    </li>`).join('') : '<li class="empty">Encara no en tens cap. Desa\'ls des de la llista de restaurants per dinar (☆) o cerca\'ls aquí sota.</li>';
+  }
+  async function saveRest(o) {
+    if (isFav([o.lat, o.lon])) return toast('Ja és als teus preferits.');
+    try { await RC.store.save('restaurants', o); toast(o.name + ' desat als preferits.'); } catch (e) { toast(e.message || "No s'ha pogut desar."); }
+    loadRests();
+  }
+  function saveRestFromLunch(i) {
+    const a = st.alts[st.sel], d = a && a.x && a.x.lunch && a.x.lunch.data;
+    const r = d && d.list[i];
+    if (!r) return;
+    const g = (d.towns || []).find(x => x.items.includes(r));
+    const o = { name: r.name, lat: r.p[0], lon: r.p[1], town: r.town || (g && g.town) || '' };
+    if (r.cuisine) o.cuisine = r.cuisine;
+    if (r.phone) o.phone = r.phone;
+    if (r.web) o.web = r.web;
+    saveRest(o);
+  }
+  /* Restaurants preferits a menys de 5 km de la ruta, amb l'hora a què hi passaràs. */
+  function favNearHtml(a, stop) {
+    if (!st.rests.length) return '';
+    const S = st.staged, c = a.res.coords, near = [];
+    for (const r of st.rests) {
+      const p = [r.lat, r.lon], i = RC.nearestIndex(c, p), d = RC.dist(p, c[i]);
+      if (d > 5) continue;
+      const km = S.cu[i];
+      near.push({ r, d, km, t: RC.timeAtKm(c, S.cu, S.tc, km) + RC.stopDelay(S.stops, km) });
+    }
+    if (!near.length) return '';
+    near.sort((x, y) => x.km - y.km);
+    return `<p class="lbl2">Els teus restaurants a prop de la ruta</p><ul class="xl">${near.map(x => `<li><span><b>${esc(x.r.name)}</b>${x.r.town ? ' · ' + esc(x.r.town) : ''}
+      · ~${clockAt(x.t)} · ${x.d < 0.3 ? 'a la ruta' : `a ${x.d.toFixed(1).replace('.', ',')} km`}</span>
+      ${stop && stop.name === x.r.name ? '<span class="okc">parada</span>' : `<button type="button" class="ghost sm" data-favstop="${esc(x.r.id)}">Para-hi</button>`}</li>`).join('')}</ul>`;
+  }
+  $('#restList').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const li = b.closest('li[data-id]'), r = li && st.rests.find(x => x.id === li.dataset.id);
+    if (!r) return;
+    if (b.dataset.wp) { addWp({ p: [r.lat, r.lon], name: r.name }); showTab('plan'); toast(r.name + ' afegit als punts de pas.'); }
+    else if (b.dataset.delr) {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Segur?'; return; }
+      try { await RC.store.remove('restaurants', r.id); } catch (err) { return toast("No s'ha pogut treure."); }
+      loadRests();
+    }
+  });
+  setupSearch($('#restQ'), $('#restRes'), o => {
+    const parts = o.name.split(', ');
+    saveRest({ name: parts[0], town: parts.slice(1).find(x => !/\d/.test(x)) || '', lat: o.p[0], lon: o.p[1] });
+    $('#restQ').value = '';
   });
 
   /* ================= Fase 2: historial, valoracions i "només entre setmana" ================= */
@@ -1039,7 +1357,7 @@
   RC.store.init(async u => {
     renderAcct(u);
     if (u) { const n = await RC.store.migrateLocal(); if (n) toast(`${n} elements d'aquest aparell pujats al teu compte.`); }
-    loadFavs(); loadTrams(); loadWk();
+    loadFavs(); loadTrams(); loadWk(); loadRests();
     if (!$('#tab-saved').hidden) loadSaved();
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

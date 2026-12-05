@@ -1,7 +1,7 @@
 /* Desament de rutes i llocs favorits: Firebase (sincronitzat) si està configurat i hi has entrat,
    o el navegador (només aquest aparell) mentrestant. */
 (function (RC) {
-  const KEYS = { routes: 'apprutes.routes', places: 'apprutes.places', trams: 'apprutes.trams', weekday: 'apprutes.weekday' };
+  const KEYS = { routes: 'apprutes.routes', places: 'apprutes.places', trams: 'apprutes.trams', weekday: 'apprutes.weekday', restaurants: 'apprutes.restaurants' };
   const NAMES = Object.keys(KEYS);
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { return []; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
