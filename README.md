@@ -293,6 +293,26 @@ Al mapa, cada dia té un color i els allotjaments surten numerats. Si el dia cau
 
 ---
 
+## Part 8. Trànsit (TomTom)
+
+Opcional. A **Planifica → Més opcions**, marca **Mostra el trànsit (TomTom)**. Quan està activat:
+
+- **Al mapa:** les carreteres es pinten segons la circulació (verd: fluida; taronja i vermell: lenta o aturada), amb les icones de les incidències.
+- **A Al llarg de la ruta:** l'apartat **Trànsit ara** llista les retencions, els accidents, les obres i els talls que hi ha a la ruta, amb el km i el retard.
+
+És el trànsit **d'ara mateix**: si planifiques per a un altre dia, torna-ho a mirar just abans de sortir. Per amagar-lo, desmarca la casella.
+
+### Aconseguir la clau (gratuïta, un sol cop)
+
+1. Ves a https://my.tomtom.com i crea un compte. No cal targeta.
+2. Crea una clau d'API (API key) amb accés a la **Traffic API**.
+3. Recomanat: a la configuració de la clau, limita-la al domini `jauz370.github.io`, perquè ningú més la pugui fer servir.
+4. Copia-la i enganxa-la a **Més opcions → Clau de TomTom**. Es desa al teu compte, i la tindràs a tots els aparells.
+
+El pla gratuït dona prou consultes cada mes per a un ús personal. Si mai s'acaben, l'app t'ho dirà.
+
+---
+
 ## Si alguna cosa no funciona
 
 | Què passa | Què fer |
