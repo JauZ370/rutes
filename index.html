@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=6">
+<link rel="stylesheet" href="css/app.css?v=7">
 </head>
 <body>
 <header class="top">
@@ -34,6 +34,7 @@
     <nav class="tabs" role="tablist">
       <button type="button" data-tab="plan" class="on" role="tab">Planifica</button>
       <button type="button" data-tab="saved" role="tab">Desades</button>
+      <button type="button" data-tab="trips" role="tab">Viatges</button>
       <button type="button" data-tab="hist" role="tab">Historial</button>
     </nav>
 
@@ -175,6 +176,50 @@
       </div>
     </section>
 
+    <section id="tab-trips" hidden>
+      <div id="tripListBox">
+        <p class="muted">Viatges de diversos dies: tu dius on dorms cada nit i quantes hores vols conduir cada dia, i l'app fa la ruta de cada dia.</p>
+        <button type="button" class="primary" id="tripNew">Nou viatge</button>
+        <ul class="saved" id="tripList"></ul>
+      </div>
+      <div id="tripEdit" hidden>
+        <button type="button" class="link" id="tripBack">← Tots els viatges</button>
+        <label class="blk">Nom del viatge<input id="tName" placeholder="Per exemple, Pirineu francès"></label>
+        <fieldset>
+          <legend>Vehicle</legend>
+          <div class="seg veh">
+            <label><input type="radio" name="tveh" value="moto" checked><span><img src="img/moto.png" alt="">Street Triple</span></label>
+            <label><input type="radio" name="tveh" value="car"><span><img src="img/car.png" alt="">370Z</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Sortida i tornada</legend>
+          <div class="search"><input id="tStartQ" type="search" placeholder="Poble, adreça o lloc" aria-label="Cerca la sortida del viatge"></div>
+          <div class="results" id="tStartRes"></div>
+          <div class="chosen" id="tStartSel"></div>
+          <div class="favs" id="tFavs"></div>
+        </fieldset>
+        <fieldset class="row2">
+          <label>Primer dia<input type="date" id="tDate"></label>
+          <label>Hora de sortida<input type="time" id="tTime" value="09:00" step="900"></label>
+        </fieldset>
+        <h2 class="hh">Dies</h2>
+        <ol class="tdays" id="tDays"></ol>
+        <button type="button" class="ghost wide" id="tAddDay">Afegeix un dia</button>
+        <button type="button" class="primary" id="tGen">Genera les rutes</button>
+        <div class="status" id="tStatus" hidden role="status">
+          <span class="spin" aria-hidden="true"></span><span id="tStatusTxt">Calculant…</span>
+          <button type="button" class="ghost" id="tCancel">Atura</button>
+        </div>
+        <div class="err" id="tErr" hidden></div>
+        <p class="hstats" id="tTotal"></p>
+        <div class="btnrow">
+          <button type="button" class="savebtn" id="tSave">Desa el viatge</button>
+          <button type="button" class="ghost" id="tDel">Esborra el viatge</button>
+        </div>
+      </div>
+    </section>
+
     <section id="tab-hist" hidden>
       <p class="hstats" id="hStats"></p>
       <div class="filters">
@@ -254,13 +299,13 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="js/geo.js?v=6"></script>
-<script src="js/services.js?v=6"></script>
-<script src="js/history.js?v=6"></script>
-<script src="js/extras.js?v=6"></script>
-<script src="js/generator.js?v=6"></script>
-<script src="js/stages.js?v=6"></script>
-<script src="js/store.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/geo.js?v=7"></script>
+<script src="js/services.js?v=7"></script>
+<script src="js/history.js?v=7"></script>
+<script src="js/extras.js?v=7"></script>
+<script src="js/generator.js?v=7"></script>
+<script src="js/stages.js?v=7"></script>
+<script src="js/store.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>

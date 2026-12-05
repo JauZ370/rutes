@@ -262,6 +262,28 @@ El botó **Comparteix** obre el menú de compartir del mòbil (WhatsApp, correu�
 
 ---
 
+## Part 7. Viatges de diversos dies
+
+A la pestanya **Viatges**:
+
+1. Toca **Nou viatge**. Posa-hi un nom, tria el vehicle, d'on surts (i on tornes), el primer dia i l'hora de sortida.
+2. Per a cada dia, indica on dorms aquella nit (un poble o un hotel), o marca:
+   - **Dormo al mateix lloc que la nit abans**: aquell dia és una volta circular des de l'allotjament.
+   - **Torno a casa** (o **Dormo a casa**): el dia acaba a la sortida.
+3. Per a cada dia, tria les hores de conducció, si vols corbes revirades o suaus i l'hora de sortida.
+4. Toca **Genera les rutes**. L'app fa la ruta de cada dia, una darrere l'altra, procurant que cada dia passi per carreteres diferents. Si un dia la ruta més directa ja és més llarga que les hores que vols, t'ho avisa.
+5. Toca **Desa el viatge**: es sincronitza com la resta.
+
+A cada dia:
+
+- **Obre el dia** l'obre a Planifica amb tot el detall: etapes de Google Maps, temps, gasolineres, dinar i retoc. Si hi canvies alguna cosa, toca **Desa els canvis al viatge** i després desa el viatge.
+- **Una altra proposta** en fa una altra per a aquell dia.
+- Si canvies on dorms, les hores o el grau, el dia queda marcat perquè el tornis a generar. **Genera les rutes** només refà els dies que han canviat.
+
+Al mapa, cada dia té un color i els allotjaments surten numerats. Si el dia cau en cap de setmana o festiu, s'aplica la llista **Només entre setmana**.
+
+---
+
 ## Si alguna cosa no funciona
 
 | Què passa | Què fer |
