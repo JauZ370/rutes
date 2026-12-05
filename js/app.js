@@ -14,7 +14,8 @@
   const clone = o => JSON.parse(JSON.stringify(o));
 
   const st = { start: null, end: null, wps: [], favs: [], alts: [], sel: -1, editing: false, undo: [],
-    params: null, staged: null, busy: false, cancel: false, savedId: null };
+    params: null, staged: null, busy: false, cancel: false, savedId: null,
+    trams: [], prepped: [], wk: [] }; // fase 2: historial de trams i llista "només entre setmana"
 
   /* ---------- Mapa ---------- */
   const map = L.map('map', { zoomControl: true }).setView([41.62, 2.0], 9);
@@ -119,6 +120,7 @@
     syncForm();
     if (e.target.name === 'veh') $('#fuel').value = AUTONOMY[radio('veh')];
     if (e.target.name === 'type') renderPlan();
+    if (e.target.id === 'when') renderWk();
     if (['maxWp', 'density', 'fuel', 'when'].includes(e.target.id) && st.sel >= 0) { computeStages(); renderDetail(); drawRoutes(false); }
   });
 
@@ -226,6 +228,7 @@
 
   /* ---------- Clic al mapa ---------- */
   map.on('click', e => {
+    if (histOn) return;
     const p = [e.latlng.lat, e.latlng.lng];
     if (st.editing) { if (!lineDrag && Date.now() - lastDragEnd > 400) insertAt(p); return; }
     const lin = radio('type') === 'lin';
@@ -250,7 +253,9 @@
       startName: st.start && st.start.name, endName: st.end && st.end.name, wpNames: st.wps.map(w => w.name),
       hours: +$('#hours').value, level: +radio('lvl'), approachKm: +$('#appr').value,
       dir: $('#dir').value === '' ? null : +$('#dir').value, linkOut: radio('lo'), linkBack: radio('lb'),
-      avoidTolls: $('#tolls').checked
+      avoidTolls: $('#tolls').checked,
+      // fase 2: llista "només entre setmana" (si toca) i valoracions dels trams fets
+      exclude: weekendExclusion(), rated: st.prepped
     };
   }
 
@@ -288,7 +293,8 @@
     try {
       const alts = await RC.generate(p, setStatus, () => st.cancel);
       addSeen(p, alts.flatMap(a => a.refs || []));
-      st.params = p; st.alts = alts; st.savedId = null; st.editing = false; st.undo = [];
+      alts.forEach(a => { a.known = RC.knownOn(a.res.coords, st.prepped); });
+      st.params = p; st.alts = alts; st.savedId = null; st.savedRides = []; st.editing = false; st.undo = [];
       selectAlt(0, true);
       $('#alts').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
@@ -317,6 +323,7 @@
           <span class="nums"><span><b>${RC.fmtKm(a.res.km)}</b></span><span><b>${RC.fmtDur(a.res.time)}</b></span><span>índex de corbes ${a.curv.toFixed(1)}</span></span>
           ${profileHtml(a)}
           
+          ${knownHtml(a)}
           ${a.warnings.map(w => `<p class="warn">${esc(w)}</p>`).join('')}
         </span>
       </button>`).join('') + '<button type="button" class="ghost more" id="moreBtn">Proposa\'n 3 més</button>';
@@ -461,7 +468,7 @@
     try {
       const res = await RC.routeControls(a.controls, RC.legOpts(st.params));
       const pr = RC.routeProfile(res, a.towns);
-      a.res = res; a.profile = pr; a.curv = pr.idx; a.edited = true;
+      a.res = res; a.profile = pr; a.curv = pr.idx; a.edited = true; a.known = RC.knownOn(res.coords, st.prepped);
       a.warnings = [...(res.warnings || []), ...(res.hasToll ? ['Aquesta ruta té algun tram de peatge.'] : [])];
       computeStages(); renderAlts(); renderDetail(); drawEdit(); drawRoutes(false);
     } catch (e) {
@@ -494,7 +501,9 @@
           <button type="button" class="ghost ${st.editing ? 'on' : ''}" id="editBtn">${st.editing ? 'Acaba el retoc' : 'Retoca la ruta'}</button>
           <button type="button" class="ghost" id="undoBtn" ${st.undo.length ? '' : 'disabled'}>Desfés</button>
           <button type="button" class="ghost" id="gpxBtn">Descarrega GPX</button>
+          <button type="button" class="ghost" id="doneBtn">Marca-la com a feta</button>
         </div>
+        ${knownHtml(a)}
         <form class="saveForm" id="saveForm">
           <input id="saveName" data-sel="${st.sel}" value="${esc(name)}" aria-label="Nom de la ruta">
           <button type="submit">${st.savedId ? 'Actualitza' : 'Desa'}</button>
@@ -523,6 +532,7 @@
     const t = e.target;
     if (t.id === 'editBtn') setEditing(!st.editing);
     else if (t.id === 'undoBtn') undo();
+    else if (t.id === 'doneBtn') doneFromDetail();
     else if (t.id === 'gpxBtn') {
       const a = st.alts[st.sel];
       const name = ($('#saveName') && $('#saveName').value) || a.title;
@@ -539,6 +549,8 @@
     try {
       const doc = serialize(a, $('#saveName').value.trim() || a.title);
       if (st.savedId) doc.id = st.savedId;
+      // Les sortides fetes d'aquesta ruta es conserven en actualitzar-la.
+      if (st.savedId && st.savedRides && st.savedRides.length) { doc.rides = st.savedRides; doc.done = true; }
       st.savedId = await RC.store.save('routes', doc);
       toast(RC.store.mode === 'firebase' ? 'Ruta desada i sincronitzada.' : 'Ruta desada en aquest aparell.');
       renderDetail(); loadSaved();
@@ -584,6 +596,7 @@
     const alt = { title: d.title || d.name, controls: (d.controls || []).map(c => ({ p: [c.lat, c.lon], kind: c.kind, leg: c.leg })),
       res, towns, profile: pr, curv: pr.idx, level: d.level || 2, edited: d.edited,
       warnings: d.hasToll ? ['Aquesta ruta té algun tram de peatge.'] : [] };
+    alt.known = RC.knownOn(res.coords, st.prepped);
     return { params, alt };
   }
 
@@ -597,24 +610,16 @@
     $('#savedList').innerHTML = savedCache.length ? savedCache.map((r, i) => `
       <li>
         <b>${esc(r.name)}</b>
-        <span class="meta">${esc(new Date(r.created).toLocaleDateString('ca-ES'))} · ${r.vehicle === 'car' ? '370Z' : 'Street Triple'} · ${RC.fmtKm(r.km || 0)} · ${RC.fmtDur(r.time || 0)}</span>
-        <span class="acts"><button type="button" class="ghost" data-open="${i}">Obre</button><button type="button" class="ghost" data-del="${i}">Esborra</button></span>
+        <span class="meta">${esc(new Date(r.created).toLocaleDateString('ca-ES'))} · ${r.vehicle === 'car' ? '370Z' : 'Street Triple'} · ${RC.fmtKm(r.km || 0)} · ${RC.fmtDur(r.time || 0)}${ridesTxt(r)}</span>
+        <span class="acts"><button type="button" class="ghost" data-open="${i}">Obre</button><button type="button" class="ghost" data-done="${i}">Feta</button><button type="button" class="ghost" data-del="${i}">Esborra</button></span>
       </li>`).join('') : '<li class="empty">Encara no has desat cap ruta.</li>';
   }
   $('#savedList').addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.done != null) { openDone(savedCache[+b.dataset.done]); return; }
     if (b.dataset.open != null) {
       const d = savedCache[+b.dataset.open];
-      const { params, alt } = deserialize(d);
-      st.params = params; st.alts = [alt]; st.savedId = d.id; st.editing = false; st.undo = [];
-      st.start = params.start ? { p: params.start, name: params.startName || coordName(params.start) } : null;
-      st.end = params.end ? { p: params.end, name: params.endName || coordName(params.end) } : null;
-      st.wps = params.wps.map((w, i) => ({ p: w, name: params.wpNames[i] || coordName(w) }));
-      setRadio('veh', params.vehicle); setRadio('type', params.type === 'linear' ? 'lin' : 'circ');
-      if (d.when) $('#when').value = d.when;
-      syncForm(); showTab('plan');
-      selectAlt(0, true);
-      if ($('#saveName')) $('#saveName').value = d.name;
+      openSaved(d);
     } else if (b.dataset.del != null) {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Segur?'; return; }
       const d = savedCache[+b.dataset.del];
@@ -622,6 +627,18 @@
       catch (err) { toast("No s'ha pogut esborrar."); }
     }
   });
+  function openSaved(d) {
+    const { params, alt } = deserialize(d);
+    st.params = params; st.alts = [alt]; st.savedId = d.id; st.savedRides = d.rides || []; st.editing = false; st.undo = [];
+    st.start = params.start ? { p: params.start, name: params.startName || coordName(params.start) } : null;
+    st.end = params.end ? { p: params.end, name: params.endName || coordName(params.end) } : null;
+    st.wps = params.wps.map((w, i) => ({ p: w, name: params.wpNames[i] || coordName(w) }));
+    setRadio('veh', params.vehicle); setRadio('type', params.type === 'linear' ? 'lin' : 'circ');
+    if (d.when) $('#when').value = d.when;
+    syncForm(); showTab('plan');
+    selectAlt(0, true);
+    if ($('#saveName')) $('#saveName').value = d.name;
+  }
 
   $('#exportBtn').addEventListener('click', async () => {
     try {
@@ -635,9 +652,360 @@
     const f = e.target.files[0]; if (!f) return;
     try {
       const n = await RC.store.importAll(JSON.parse(await f.text()));
-      toast(`${n} rutes importades.`); loadSaved(); loadFavs();
+      toast(`${n} rutes importades.`); loadSaved(); loadFavs(); loadTrams(); loadWk();
     } catch (err) { toast("El fitxer no és una còpia vàlida de l'historial."); }
     e.target.value = '';
+  });
+
+  /* ================= Fase 2: historial, valoracions i "només entre setmana" ================= */
+  const TAGS = ['Asfalt bo', 'Asfalt dolent', 'Paisatge', 'Trànsit', 'Ciclistes', 'Gravilla', 'Estreta'];
+  const STAR_COL = { 5: '#0b7a4b', 4: '#5bb35b', 3: '#e0b000', 2: '#ef7d22', 1: '#d7261e', 0: '#8a96a3' };
+  const VEH_NAME = { moto: 'Street Triple', car: '370Z' };
+  const z2 = n => String(n).padStart(2, '0');
+  const todayStr = (d = new Date()) => `${d.getFullYear()}-${z2(d.getMonth() + 1)}-${z2(d.getDate())}`;
+  const fmtDay = s => s ? new Date(s + 'T12:00').toLocaleDateString('ca-ES') : '';
+  const tramLabel = t => t.ref || t.name || 'Tram sense nom';
+  const levelTxt = i => i >= RC.G_MOLT ? 'molt revirat' : i >= RC.G_REV ? 'revirat' : 'suau';
+  const cops = n => n === 1 ? '1 cop' : n + ' cops';
+  const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' i ' + a[a.length - 1];
+  const starBtns = n => [1, 2, 3, 4, 5].map(k =>
+    `<button type="button" data-star="${k}" class="${n >= k ? 'on' : ''}" aria-label="${k} ${k === 1 ? 'estrella' : 'estrelles'}" aria-pressed="${n === k}">★</button>`).join('');
+
+  function ridesTxt(r) {
+    const rs = r.rides || [];
+    if (!rs.length) return '';
+    return ` · feta ${cops(rs.length)} (l'última, ${fmtDay(rs.map(x => x.d).sort().pop())})`;
+  }
+
+  /* Trams de l'historial per on passa una proposta. */
+  function knownHtml(a) {
+    const k = a.known || [];
+    if (!k.length) return '';
+    const items = k.slice().sort((x, y) => (y.stars || 0) - (x.stars || 0) || (y.n || 0) - (x.n || 0)).slice(0, 5)
+      .map(t => esc(tramLabel(t)) + (t.stars ? ` <span class="st" style="background:${STAR_COL[t.stars]}">${t.stars}★</span>` : ''));
+    return `<p class="known">Ja hi has passat: ${items.join(', ')}${k.length > 5 ? '…' : ''}</p>`;
+  }
+
+  async function loadTrams() {
+    try { st.trams = await RC.store.list('trams'); } catch (e) { st.trams = []; }
+    st.prepped = RC.prepTrams(st.trams);
+    if (histOn) renderHist();
+  }
+
+  /* ---------- Només entre setmana ---------- */
+  async function loadWk() {
+    try { st.wk = await RC.store.list('weekday'); } catch (e) { st.wk = []; }
+    renderWk(); renderWkList();
+  }
+  const wkName = x => x.kind === 'zone' ? x.name : x.ref;
+  function renderWk() {
+    const why = RC.restDay(whenDate()), on = !!why && st.wk.length > 0;
+    $('#wkNote').hidden = !on;
+    if (on) $('#wkTxt').innerHTML = `<b>${esc(why)}</b>: les propostes evitaran ${esc(andList(st.wk.map(wkName)))}, que tens com a "només entre setmana".`;
+  }
+  function weekendExclusion() {
+    if (!st.wk.length || !RC.restDay(whenDate()) || $('#wkIgnore').checked) return null;
+    return RC.exclusion(st.wk);
+  }
+  function renderWkList() {
+    $('#wkList').innerHTML = st.wk.length ? st.wk.map((x, i) => `<li><span><b>${esc(wkName(x))}</b> <span class="muted">${x.kind === 'zone' ? `zona de ${x.r} km de radi` : 'carretera'}</span></span>
+      <button type="button" class="ghost" data-i="${i}">Treu</button></li>`).join('') : '<li class="empty">La llista és buida.</li>';
+    $('#wkDefaults').hidden = st.wk.some(x => /montserrat|montseny/i.test(x.name || ''));
+    if (histOn) drawHist();
+  }
+  async function addWk(o, msg) {
+    try { await RC.store.save('weekday', o); toast(msg); } catch (e) { toast(e.message || "No s'ha pogut desar."); }
+    loadWk();
+  }
+  $('#wkList').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-i]'); if (!b) return;
+    try { await RC.store.remove('weekday', st.wk[+b.dataset.i].id); } catch (err) { toast("No s'ha pogut treure."); }
+    loadWk();
+  });
+  $('#wkRoadForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = $('#wkRoad').value.trim().toUpperCase().replace(/\s+/g, '-');
+    if (!/^[A-Z]{1,4}-?\d/.test(v)) return toast('Escriu la referència de la carretera, per exemple BV-5114.');
+    if (st.wk.some(x => x.kind === 'road' && RC.normRef(x.ref) === RC.normRef(v))) return toast('Ja és a la llista.');
+    $('#wkRoad').value = '';
+    addWk({ kind: 'road', ref: v }, v + ' afegida a la llista.');
+  });
+  setupSearch($('#wkZoneQ'), $('#wkZoneRes'), x => {
+    const name = x.name.split(',')[0];
+    addWk({ kind: 'zone', name, lat: x.p[0], lon: x.p[1], r: +$('#wkZoneR').value }, name + ' afegida a la llista.');
+  });
+  $('#wkDefaults').addEventListener('click', async () => {
+    for (const z of [{ name: 'Montserrat', lat: 41.5934, lon: 1.837, r: 7 }, { name: 'Montseny', lat: 41.768, lon: 2.415, r: 10 }]) {
+      if (!st.wk.some(x => x.name === z.name)) { try { await RC.store.save('weekday', { kind: 'zone', ...z }); } catch (e) { toast("No s'ha pogut desar."); } }
+    }
+    toast('Afegits Montserrat i el Montseny. Pots canviar-ne el radi traient-los i tornant-los a afegir.');
+    loadWk();
+  });
+
+  /* ---------- Mapa i llistes de l'historial ---------- */
+  const lyHist = L.layerGroup(), tramLayers = new Map();
+  let histOn = false, histFitted = false;
+  function histMode(on) {
+    if (on === histOn) { if (on) renderHist(); return; }
+    histOn = on;
+    for (const l of [lyPlan, lyRoutes, lyEdit]) { if (on) map.removeLayer(l); else l.addTo(map); }
+    if (on) { lyHist.addTo(map); if ($('.mapwrap').classList.contains('min')) showMap(true); renderHist(); }
+    else map.removeLayer(lyHist);
+    $('#mapbar').hidden = on || !st.editing;
+  }
+  const tramVehN = (t, v) => v ? ((t.veh || {})[v] || 0) : (t.n || 0);
+  function filteredTrams() {
+    const fq = +$('#fFreq').value, fs = +$('#fStars').value, fv = $('#fVeh').value;
+    return st.trams.filter(t => {
+      if (tramVehN(t, fv) < fq) return false;
+      if (fs > 0) return (t.stars || 0) >= fs;
+      if (fs === -1) return !t.stars;
+      if (fs === -2) return !!t.stars && t.stars <= 2;
+      return true;
+    });
+  }
+  function tramPopup(t, n) {
+    return `<div class="tpop"><b>${esc(tramLabel(t))}</b>${t.ref && t.name ? `<br><span>${esc(t.name)}</span>` : ''}
+      <br>${RC.fmtKm(t.km)} · ${levelTxt(t.i)} · ${cops(n)}<br>${t.stars ? '★'.repeat(t.stars) + '☆'.repeat(5 - t.stars) : 'Sense valorar'}
+      ${t.tags && t.tags.length ? '<br>' + t.tags.map(esc).join(' · ') : ''}</div>`;
+  }
+  function drawHist(tr = filteredTrams()) {
+    lyHist.clearLayers(); tramLayers.clear();
+    const fv = $('#fVeh').value, all = [];
+    for (const t of tr.slice().sort((a, b) => (a.stars || 0) - (b.stars || 0))) { // els millors, a sobre
+      const pts = RC.decode6(t.poly), n = tramVehN(t, fv), w = 3 + Math.min(n, 6);
+      all.push(...pts);
+      L.polyline(pts, { color: '#fff', weight: w + 3, opacity: 0.85, interactive: false }).addTo(lyHist);
+      tramLayers.set(t.id, L.polyline(pts, { color: STAR_COL[t.stars || 0], weight: w, opacity: 0.95 }).bindPopup(tramPopup(t, n)).addTo(lyHist));
+    }
+    for (const z of st.wk.filter(x => x.kind === 'zone')) {
+      L.circle([z.lat, z.lon], { radius: z.r * 1000, color: '#7a5af5', weight: 2, dashArray: '6 6', fillOpacity: 0.06 })
+        .bindTooltip(z.name + ': només entre setmana').addTo(lyHist);
+    }
+    if (!histFitted && all.length) { histFitted = true; map.invalidateSize(); map.fitBounds(L.latLngBounds(all), { padding: [24, 24] }); }
+  }
+  function tramItem(t, fv) {
+    return `<li data-id="${esc(t.id)}">
+      <div class="th"><b>${esc(tramLabel(t))}</b>${t.ref && t.name ? ` <span class="muted">${esc(t.name)}</span>` : ''}</div>
+      <span class="meta">${RC.fmtKm(t.km)} · ${levelTxt(t.i)} · ${cops(tramVehN(t, fv))} · l'últim, ${fmtDay(t.last)}</span>
+      <div class="stars" role="group" aria-label="La teva valoració">${starBtns(t.stars || 0)}</div>
+      ${t.tags && t.tags.length ? `<span class="tagl">${t.tags.map(esc).join(' · ')}</span>` : ''}
+      <span class="acts"><button type="button" class="link" data-zoom="1">Mostra'l al mapa</button><button type="button" class="link danger" data-deltram="1">Esborra</button></span>
+    </li>`;
+  }
+  async function renderHist() {
+    try { savedCache = await RC.store.list('routes'); } catch (e) { /* ens quedem el que hi havia */ }
+    const fv = $('#fVeh').value;
+    const rides = savedCache.flatMap((r, i) => (r.rides || []).map(x => ({ ...x, name: r.name, i })))
+      .filter(x => !fv || x.veh === fv).sort((a, b) => b.d.localeCompare(a.d));
+    const km = rides.reduce((s, x) => s + (x.km || 0), 0), tr = filteredTrams();
+    $('#hStats').textContent = rides.length || st.trams.length
+      ? `${rides.length} ${rides.length === 1 ? 'sortida' : 'sortides'} · ${Math.round(km)} km · ${st.trams.length} trams diferents`
+      : 'Encara no has marcat cap sortida com a feta. Fes-ho des de la ruta (botó "Marca-la com a feta") o des de les rutes desades (botó "Feta").';
+    const rank = (a, b) => (b.stars || 0) - (a.stars || 0) || tramVehN(b, fv) - tramVehN(a, fv);
+    $('#tramList').innerHTML = tr.length ? tr.slice().sort(rank).map(t => tramItem(t, fv)).join('')
+      : `<li class="empty">${st.trams.length ? 'Cap tram amb aquests filtres.' : 'Aquí sortiran les carreteres que hagis fet.'}</li>`;
+    $('#rideList').innerHTML = rides.length ? rides.slice(0, 60).map(x => `<li><b>${esc(x.name)}</b>
+      <span class="meta">${fmtDay(x.d)} · ${VEH_NAME[x.veh] || ''} · ${RC.fmtKm(x.km || 0)}${x.partial ? ` · etapes ${x.stages.join(', ')} de ${x.of}` : ''}</span>
+      <span class="acts"><button type="button" class="ghost" data-open="${x.i}">Obre</button></span></li>`).join('') : '<li class="empty">Cap sortida.</li>';
+    drawHist(tr);
+  }
+  ['#fFreq', '#fStars', '#fVeh'].forEach(id => $(id).addEventListener('change', renderHist));
+  $('#rideList').addEventListener('click', e => { const b = e.target.closest('button[data-open]'); if (b) openSaved(savedCache[+b.dataset.open]); });
+  $('#tramList').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const li = b.closest('li[data-id]'), t = li && st.trams.find(x => x.id === li.dataset.id);
+    if (!t) return;
+    if (b.dataset.star) {
+      const k = +b.dataset.star, nt = { ...t };
+      if (t.stars === k) nt.stars = null; else { nt.stars = k; nt.votes = [...(t.votes || []), { d: todayStr(), s: k }].slice(-30); }
+      try { await RC.store.save('trams', nt); } catch (err) { return toast("No s'ha pogut desar."); }
+      loadTrams();
+    } else if (b.dataset.zoom) {
+      const ly = tramLayers.get(t.id);
+      if (!ly) return;
+      if ($('.mapwrap').classList.contains('min')) showMap(true);
+      map.fitBounds(ly.getBounds(), { padding: [30, 30], maxZoom: 14 }); ly.openPopup();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (b.dataset.deltram) {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Segur?'; return; }
+      try { await RC.store.remove('trams', t.id); } catch (err) { return toast("No s'ha pogut esborrar."); }
+      loadTrams();
+    }
+  });
+
+  /* ---------- Marcar una sortida com a feta i valorar-ne els trams ---------- */
+  let done = null;
+  async function doneFromDetail() {
+    const a = st.alts[st.sel];
+    if (!a || st.busy) return;
+    try {
+      // Desem (o actualitzem) la ruta tal com és ara, perquè l'historial correspongui al que has fet.
+      const doc = serialize(a, ($('#saveName') && $('#saveName').value.trim()) || a.title);
+      if (st.savedId) { doc.id = st.savedId; doc.created = (savedCache.find(x => x.id === st.savedId) || {}).created; }
+      if (st.savedRides && st.savedRides.length) { doc.rides = st.savedRides; doc.done = true; }
+      if (!doc.created) delete doc.created;
+      st.savedId = await RC.store.save('routes', doc);
+      doc.id = st.savedId;
+      renderDetail();
+      openDone(doc, { alt: a, staged: st.staged });
+    } catch (e) { toast(e.message || "No s'ha pogut desar la ruta."); }
+  }
+  function openDone(d, ctx) {
+    let alt, staged;
+    if (ctx) ({ alt, staged } = ctx);
+    else {
+      alt = deserialize(d).alt;
+      staged = RC.makeStages(alt.res, alt.controls, { maxWp: +$('#maxWp').value, density: $('#density').value, towns: alt.towns });
+    }
+    done = { doc: d, alt, staged, sel: new Set(staged.stages.map((s, i) => i)), rate: new Map(), segs: [] };
+    const nPrev = (d.rides || []).length;
+    $('#doneRoute').textContent = `${d.name} · ${RC.fmtKm(alt.res.km)} · ${nPrev ? `feta ${cops(nPrev)} abans` : 'primera vegada'}`;
+    $('#doneDate').value = todayStr();
+    $('#doneDate').max = todayStr();
+    $('#doneVeh').value = d.vehicle || 'moto';
+    $('#doneStages').innerHTML = staged.stages.map((sg, i) =>
+      `<label class="check"><input type="checkbox" data-st="${i}" checked> Etapa ${sg.n} · ${RC.fmtKm(sg.km)}</label>`).join('');
+    renderDoneTrams(true);
+    $('#doneDlg').showModal();
+    setTimeout(() => drawDoneMap(true), 60); // el mapa necessita el diàleg ja obert per saber-ne la mida
+  }
+  /* Trossos de ruta fets (etapes marcades, les consecutives ajuntades). */
+  function doneRanges() {
+    const out = [];
+    for (const i of [...done.sel].sort((a, b) => a - b)) {
+      const sg = done.staged.stages[i], p = out[out.length - 1];
+      if (p && sg.i0 <= p[1]) p[1] = Math.max(p[1], sg.i1); else out.push([sg.i0, sg.i1]);
+    }
+    return out;
+  }
+  function renderDoneTrams(recompute) {
+    if (recompute) {
+      done.segs = RC.roadSegments(done.alt.res, doneRanges(), done.alt.towns);
+      const occ = {};
+      done.segs.forEach(sg => { occ[sg.key] = (occ[sg.key] || 0) + 1; sg.rk = sg.key + '#' + occ[sg.key]; sg.match = RC.matchTram(sg, st.prepped); });
+      done.focus = -1;
+    }
+    $('#doneTrams').innerHTML = done.segs.length ? done.segs.map((sg, i) => {
+      const old = sg.match && sg.match.t, r = done.rate.get(sg.rk);
+      const stars = r ? r.s : (old && old.stars) || 0, tags = r ? r.tags : (old && old.tags) || [];
+      return `<li data-k="${i}" class="${i === done.focus ? 'on' : ''}">
+        <button type="button" class="segbtn" data-focus="1" title="Mostra'l al mapa"><span class="segnum">${i + 1}</span>
+          <span class="th"><b>${esc(sg.ref || sg.name)}</b>${sg.ref && sg.name ? ` <span class="muted">${esc(sg.name)}</span>` : ''}</span></button>
+        <span class="meta">${RC.fmtKm(sg.km)} · ${levelTxt(sg.i)} · ${old ? `ja l'havies fet ${cops(old.n || 1)}` : 'nou'}</span>
+        <div class="stars" role="group" aria-label="Valoració">${starBtns(stars)}</div>
+        <div class="tags">${TAGS.map(tg => `<button type="button" data-tag="${esc(tg)}" class="${tags.includes(tg) ? 'on' : ''}" aria-pressed="${tags.includes(tg)}">${esc(tg)}</button>`).join('')}</div>
+      </li>`;
+    }).join('') : '<li class="empty">En aquestes etapes no hi ha cap tram de carretera prou llarg per valorar.</li>';
+    if ($('#doneDlg').open) drawDoneMap(!!recompute);
+  }
+
+  /* Minimapa del diàleg: tota la ruta en gris, els trams numerats amb el color de la valoració i el tram
+     que estàs valorant ressaltat en blau. Tocar un tram (al mapa o a la llista) el centra. */
+  let doneMap = null, doneLy = null;
+  function ensureDoneMap() {
+    if (doneMap) return;
+    doneMap = L.map('doneMap', { zoomControl: false });
+    const http = location.protocol.startsWith('http');
+    L.tileLayer(http ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+      : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(doneMap);
+    doneLy = L.layerGroup().addTo(doneMap);
+  }
+  function segStars(sg) {
+    const r = done.rate.get(sg.rk), old = sg.match && sg.match.t;
+    return r ? r.s : (old && old.stars) || 0;
+  }
+  function drawDoneMap(fit) {
+    ensureDoneMap();
+    doneMap.invalidateSize();
+    doneLy.clearLayers();
+    const c = done.alt.res.coords;
+    L.polyline(c, { color: '#15191d', weight: 3, opacity: 0.3, interactive: false }).addTo(doneLy);
+    done.segs.forEach((sg, i) => {
+      const on = i === done.focus;
+      if (on) L.polyline(sg.pts, { color: '#fff', weight: 12, opacity: 0.95, interactive: false }).addTo(doneLy);
+      L.polyline(sg.pts, { color: on ? '#1457d1' : STAR_COL[segStars(sg)], weight: on ? 7 : 5, opacity: on ? 1 : 0.85 })
+        .on('click', () => focusSeg(i, true)).addTo(doneLy);
+      L.marker(sg.pts[Math.floor(sg.pts.length / 2)], { icon: L.divIcon({ className: '', html: `<div class="segnum${on ? ' on' : ''}">${i + 1}</div>`,
+        iconSize: [22, 22], iconAnchor: [11, 11] }), zIndexOffset: on ? 1000 : 0 }).on('click', () => focusSeg(i, true)).addTo(doneLy);
+    });
+    if (fit) {
+      const f = done.segs[done.focus];
+      doneMap.fitBounds(L.latLngBounds(f ? f.pts : c), { padding: [18, 18], maxZoom: 14 });
+    }
+    $('#doneAll').hidden = done.focus < 0;
+  }
+  function focusSeg(i, scroll) {
+    const changed = i !== done.focus;
+    done.focus = i;
+    $$('#doneTrams li[data-k]').forEach(li => li.classList.toggle('on', +li.dataset.k === i));
+    drawDoneMap(changed);
+    if (scroll) { const li = $(`#doneTrams li[data-k="${i}"]`); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  }
+  $('#doneAll').addEventListener('click', () => { done.focus = -1; $$('#doneTrams li.on').forEach(li => li.classList.remove('on')); drawDoneMap(true); });
+  $('#doneStages').addEventListener('change', e => {
+    const i = +e.target.dataset.st;
+    if (e.target.checked) done.sel.add(i); else done.sel.delete(i);
+    renderDoneTrams(true);
+  });
+  $('#doneTrams').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const k = +b.closest('li[data-k]').dataset.k, sg = done.segs[k], old = sg.match && sg.match.t;
+    if (b.dataset.focus) return focusSeg(k, false);
+    const r = done.rate.get(sg.rk) || { s: (old && old.stars) || 0, tags: ((old && old.tags) || []).slice() };
+    if (b.dataset.star) { const v = +b.dataset.star; r.s = r.s === v ? 0 : v; }
+    else if (b.dataset.tag) { const t = b.dataset.tag; r.tags = r.tags.includes(t) ? r.tags.filter(x => x !== t) : [...r.tags, t]; }
+    done.rate.set(sg.rk, r);
+    done.focus = k; // en valorar-lo, el tram es mostra al mapa
+    renderDoneTrams(false);
+    drawDoneMap(true);
+  });
+  $('#doneCancel').addEventListener('click', () => $('#doneDlg').close());
+  $('#doneForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!done.sel.size) return toast('Marca almenys una etapa.');
+    const day = $('#doneDate').value || todayStr(), veh = $('#doneVeh').value;
+    const ranges = doneRanges(), cu = RC.cumKm(done.alt.res.coords);
+    const km = ranges.reduce((s, [a, b]) => s + cu[b] - cu[a], 0);
+    $('#doneSave').disabled = true;
+    try {
+      const upd = new Map(); // un mateix tram fet dues vegades a la mateixa sortida compta un cop
+      for (const sg of done.segs) {
+        const old = sg.match && sg.match.t, r = done.rate.get(sg.rk);
+        let t;
+        if (old && upd.has(old.id)) t = upd.get(old.id);
+        else {
+          t = old ? { ...old } : { ref: sg.ref, name: sg.name, key: sg.key, poly: RC.encode6(sg.pts), km: +sg.km.toFixed(2), i: +sg.i.toFixed(2),
+            n: 0, veh: {}, dates: [], votes: [], tags: [], stars: null };
+          t.n = (t.n || 0) + 1;
+          t.veh = { ...(t.veh || {}), [veh]: ((t.veh || {})[veh] || 0) + 1 };
+          t.dates = [...(t.dates || []), day].slice(-30);
+          t.last = t.dates.reduce((a, b) => (a > b ? a : b));
+        }
+        if (r) {
+          if (r.s) { t.stars = r.s; t.votes = [...(t.votes || []), { d: day, s: r.s }].slice(-30); } else t.stars = null;
+          t.tags = r.tags;
+        }
+        const id = await RC.store.save('trams', t);
+        if (old) upd.set(old.id, { ...t, id });
+      }
+      const doc = { ...done.doc };
+      // (Firestore no admet llistes dins de llistes: els trossos fets es desen com a objectes.)
+      doc.rides = [...(doc.rides || []), { d: day, veh, stages: [...done.sel].map(i => i + 1).sort((a, b) => a - b),
+        of: done.staged.stages.length, ranges: ranges.map(([a, b]) => ({ a, b })), km: +km.toFixed(1), partial: done.sel.size < done.staged.stages.length }];
+      doc.done = true;
+      await RC.store.save('routes', doc);
+      if (st.savedId === doc.id) st.savedRides = doc.rides;
+      $('#doneDlg').close();
+      const nr = [...done.rate.values()].filter(r => r.s).length;
+      toast(`Sortida desada a l'historial${nr ? ` amb ${nr} ${nr === 1 ? 'tram valorat' : 'trams valorats'}` : ''}.`);
+      await loadTrams();
+      if (!$('#tab-saved').hidden) loadSaved();
+      st.alts.forEach(a => { a.known = RC.knownOn(a.res.coords, st.prepped); });
+      if (st.sel >= 0 && !histOn) { renderAlts(); renderDetail(); }
+    } catch (err) { toast(err.message || "No s'ha pogut desar."); }
+    finally { $('#doneSave').disabled = false; }
   });
 
   /* ---------- Pestanyes i compte ---------- */
@@ -645,7 +1013,9 @@
     $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     $('#tab-plan').hidden = t !== 'plan';
     $('#tab-saved').hidden = t !== 'saved';
+    $('#tab-hist').hidden = t !== 'hist';
     if (t === 'saved') loadSaved();
+    histMode(t === 'hist');
   }
   $('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 
@@ -669,7 +1039,7 @@
   RC.store.init(async u => {
     renderAcct(u);
     if (u) { const n = await RC.store.migrateLocal(); if (n) toast(`${n} elements d'aquest aparell pujats al teu compte.`); }
-    loadFavs();
+    loadFavs(); loadTrams(); loadWk();
     if (!$('#tab-saved').hidden) loadSaved();
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
