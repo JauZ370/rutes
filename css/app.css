@@ -62,7 +62,7 @@ legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; font-size: 20
 legend output { font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; color: var(--blue); }
 fieldset > *:not(legend) { clear: both; }
 label { display: block; font-size: 14px; color: var(--muted); }
-input[type=search], input[type=number], input[type=datetime-local], input[type=time], input[type=date], #tName, #wkRoad, select {
+input[type=search], input[type=number], input[type=datetime-local], input[type=time], input[type=date], #tName, #wkRoad, #ttKey, select {
   width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px; color: var(--ink); }
 input:focus-visible, select:focus-visible, button:focus-visible, .seg input:focus-visible + span { outline: 3px solid var(--blue); outline-offset: 2px; }
 input[type=range] { width: 100%; accent-color: var(--red); min-height: 32px; }
@@ -302,3 +302,4 @@ dialog#doneDlg::backdrop { background: #0009; }
 .tripban .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .xpin.r { background: #b91c1c; border-radius: 50%; } .xpin.r.t { background: #7f1d1d; border-radius: 4px; } .xpin.r.fi { background: #7f1d1d; width: 14px; height: 14px; font-size: 9px; }
 .rsum { margin: 4px 0 0; font-size: 13px; color: #b91c1c; }
+.xpin.inc { background: #ea580c; border-radius: 4px; }
