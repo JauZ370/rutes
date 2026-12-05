@@ -253,6 +253,87 @@
     return { list, towns: groups, target };
   }
 
+
+  /* ---------- Radars ----------
+     Només radars fixos i de tram oficials: DGT (fitxer data/radars-dgt.js, perquè el servidor de la DGT
+     no deixa llegir-lo des d'una altra web), Servei Català de Trànsit (en directe) i, al País Basc i
+     Andorra, OpenStreetMap. A França la llei prohibeix indicar on són els radars: no se'n mostra cap. */
+  const SCT_TXT = 'https://transit.gencat.cat/web/.content/documents/seguretat_viaria/radars.txt';
+  const CAT_PROVS = ['08', '17', '25', '43'], OSM_BOXES = [[42.47, -3.45, 43.46, -1.72], ANDORRA];
+  // UTM fus 31 (ETRS89, pràcticament igual que WGS84) → lat/lon.
+  function utm31(x, y) {
+    const a = 6378137, f = 1 / 298.257222101, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+    const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+    const M = y / k0, mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
+    const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu)
+      + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+    const N1 = a / Math.sqrt(1 - e2 * Math.sin(p1) ** 2), T1 = Math.tan(p1) ** 2, C1 = ep2 * Math.cos(p1) ** 2;
+    const R1 = a * (1 - e2) / (1 - e2 * Math.sin(p1) ** 2) ** 1.5, D = (x - 500000) / (N1 * k0);
+    const lat = p1 - (N1 * Math.tan(p1) / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D ** 4 / 24
+      + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * D ** 6 / 720);
+    const lon = (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * D ** 5 / 120) / Math.cos(p1);
+    return [lat * 180 / Math.PI, 3 + lon * 180 / Math.PI];
+  }
+  let dgtList = null;
+  function dgtRadars() {
+    if (dgtList) return dgtList;
+    const D = window.RC_RADARS_DGT;
+    dgtList = D ? D.d.split(';').map(s => {
+      const x = s.split(','), p = [+x[0] / 1e4, +x[1] / 1e4];
+      return x.length === 5 ? { p, road: x[2], type: 'tram', p2: [+x[3] / 1e4, +x[4] / 1e4], src: 'DGT' } : { p, road: x[2], type: 'fix', src: 'DGT' };
+    }) : [];
+    return dgtList;
+  }
+  async function sctRadars() {
+    const hit = cacheGet('sct-radars', 7 * 864e5);
+    if (hit) return hit;
+    const r = await fetch(SCT_TXT);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const out = [];
+    for (const line of (await r.text()).split(/\r?\n/)) {
+      const m = line.match(/^(\S+)\s+(\S+)\s+(\d+)\s+([\d.,]+)\s+([\d.,]+)/);
+      if (!m) continue;
+      let X = num(m[4]); const Y = num(m[5]);
+      if (X > 3.25e6 && X < 3.54e6) X -= 3e6; // al fitxer, algunes X porten un 3 de més al davant
+      if (!(X > 250000 && X < 540000 && Y > 4480000 && Y < 4760000)) continue; // coordenades errònies del fitxer
+      const p = utm31(X, Y);
+      out.push({ p: [+p[0].toFixed(5), +p[1].toFixed(5)], road: m[1], type: m[2].includes('-') ? 'tram' : 'fix', limit: +m[3], pk: m[2], src: 'SCT' });
+    }
+    if (out.length) cacheSet('sct-radars', out);
+    return out;
+  }
+  async function osmRadars(sm) {
+    const line = sm.filter((s, i) => i % 20 === 0 || i === sm.length - 1).map(s => s.p[0].toFixed(5) + ',' + s.p[1].toFixed(5)).join(',');
+    const d = await RC.overpass(`[out:json][timeout:25];node["highway"="speed_camera"](around:120,${line});out 200;`);
+    return d ? d.elements.map(e => ({ p: [e.lat, e.lon], road: '', type: 'fix', limit: parseInt((e.tags || {}).maxspeed) || null, src: 'OSM' })) : [];
+  }
+  /* Radars a menys de 100 m de la ruta, ordenats per km. */
+  async function radarsAlong(res, t0, stops, withOsm = true) {
+    const sm = samples(res, 0.05, stops), g = gridOf(sm), box = bboxOf(sm, 0.02);
+    const touches = b => b[0] <= box[2] && b[2] >= box[0] && b[1] <= box[3] && b[3] >= box[1] && sm.some(s => inBox(b, s.p));
+    const provs = Object.keys(PROV).filter(id => touches(provBox(id)));
+    const inSpain = s => provs.some(id => inBox(provBox(id), s.p)) || inBox(ANDORRA, s.p);
+    const france = sm.some(s => !inSpain(s) && s.p[0] > 42.2 && s.p[1] > -2.5);
+    const all = dgtRadars().slice(), errors = [];
+    if (CAT_PROVS.some(id => provs.includes(id))) { try { all.push(...await sctRadars()); } catch (e) { errors.push('Servei Català de Trànsit'); } }
+    if (withOsm && OSM_BOXES.some(touches)) { try { all.push(...(await osmRadars(sm)).filter(r => inSpain({ p: r.p }))); } catch (e) { errors.push('OpenStreetMap'); } }
+    const hits = [];
+    for (const r of all) {
+      if (!inBox(box, r.p) && !(r.p2 && inBox(box, r.p2))) continue;
+      const a = nearestSample(g, sm, r.p), b = r.p2 ? nearestSample(g, sm, r.p2) : null;
+      const okA = a && a.d <= 0.1, okB = b && b.d <= 0.15;
+      if (!okA && !okB) continue;
+      const kms = [okA ? sm[a.i].km : null, okB ? sm[b.i].km : null].filter(v => v != null);
+      const h = { ...r, km: Math.min(...kms), t: sm[(okA ? a : b).i].t };
+      if (r.p2 && okA && okB) h.len = Math.abs(sm[b.i].km - sm[a.i].km);
+      // Mateix radar en dues fonts, o els dos sentits d'un tram: un de sol.
+      if (hits.some(x => x.type === h.type && Math.abs(x.km - h.km) < 0.3)) continue;
+      hits.push(h);
+    }
+    hits.sort((x, y) => x.km - y.km);
+    return { list: hits, france, errors };
+  }
+
   /* ---------- Compartir ---------- */
   /* Text amb el resum i els enllaços de les etapes de Google Maps. */
   function shareText(name, a, S, t0) {
@@ -262,5 +343,5 @@
     return s;
   }
 
-  Object.assign(RC, { stationsAlong, suggestStation, openAt, fuelLabel, weatherAlong, lunchAlong, shareText, stopDelay });
+  Object.assign(RC, { radarsAlong, utm31, stationsAlong, suggestStation, openAt, fuelLabel, weatherAlong, lunchAlong, shareText, stopDelay });
 })(window.RC = window.RC || {});

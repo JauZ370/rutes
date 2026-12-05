@@ -314,6 +314,7 @@
       const alts = await RC.generate(p, setStatus, () => st.cancel);
       addSeen(p, alts.flatMap(a => a.refs || []));
       alts.forEach(a => { a.known = RC.knownOn(a.res.coords, st.prepped); if (p.lunchRest) markLunchStop(a, p.lunchRest); });
+      radarSums(alts);
       st.params = p; st.alts = alts; st.savedId = null; st.savedRides = []; st.tripCtx = null; st.editing = false; st.undo = [];
       selectAlt(0, true);
       $('#alts').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -344,6 +345,7 @@
           ${profileHtml(a)}
           
           ${knownHtml(a)}
+          ${a.radarSum ? `<p class="rsum">${esc(radarSumTxt(a.radarSum))}</p>` : ''}
           ${a.warnings.map(w => `<p class="warn">${esc(w)}</p>`).join('')}
         </span>
       </button>`).join('') + '<button type="button" class="ghost more" id="moreBtn">Proposa\'n 3 més</button>';
@@ -489,7 +491,7 @@
     try {
       const res = await RC.routeControls(a.controls, RC.legOpts(st.params));
       const pr = RC.routeProfile(res, a.towns);
-      a.res = res; a.profile = pr; a.curv = pr.idx; a.edited = true; a.known = RC.knownOn(res.coords, st.prepped);
+      a.res = res; a.profile = pr; a.curv = pr.idx; a.edited = true; a.known = RC.knownOn(res.coords, st.prepped); a.radarSum = null;
       a.warnings = [...(res.warnings || []), ...(res.hasToll ? ['Aquesta ruta té algun tram de peatge.'] : [])];
       computeStages(); renderAlts(); renderDetail(); drawEdit(); drawRoutes(false);
     } catch (e) {
@@ -704,7 +706,7 @@
   function xKeys(a) {
     const S = st.staged, w = $('#when').value;
     const base = Math.round(a.res.time) + '|' + a.res.coords.length + '|' + S.stops.map(x => Math.round(x.km) + ':' + x.sec).join(',');
-    return { weather: base + '|' + w, fuel: base + '|' + w + '|' + st.params.vehicle,
+    return { weather: base + '|' + w, fuel: base + '|' + w + '|' + st.params.vehicle, radars: base + '|' + w,
       lunch: $('#lunchOn').checked ? base + '|' + w + '|' + $('#lunchAt').value : null };
   }
   function loadExtras() {
@@ -722,6 +724,7 @@
     };
     run('weather', K.weather, () => RC.weatherAlong(a.res, t0, stops, veh));
     run('fuel', K.fuel, () => RC.stationsAlong(a.res, veh, t0, stops));
+    run('radars', K.radars, () => RC.radarsAlong(a.res, t0, stops), d => { a.radarSum = d; renderAlts(); });
     run('lunch', K.lunch, () => RC.lunchAlong(a.res, t0, $('#lunchAt').value, stops), async (d, slot) => {
       // Els restaurants sense poble a OSM: busquem el nom del poble dels primers grups.
       for (const g of (d.towns || []).slice(0, 4)) {
@@ -737,7 +740,7 @@
     const box = $('#extras'), a = st.alts[st.sel];
     if (!box || !a) return;
     const x = a.x || {};
-    box.innerHTML = `<h3>Al llarg de la ruta</h3>${weatherHtml(x.weather)}${lunchHtml(a, x.lunch)}${fuelHtml(a, x.fuel)}`;
+    box.innerHTML = `<h3>Al llarg de la ruta</h3>${weatherHtml(x.weather)}${radarsHtml(x.radars)}${lunchHtml(a, x.lunch)}${fuelHtml(a, x.fuel)}`;
     const q = $('#lunchQ');
     if (q) setupSearch(q, $('#lunchRes'), o => addStopAt(o.p, 'lunch', o.name.split(',')[0]));
   }
@@ -830,6 +833,31 @@
     return `<p class="stopline">${sg.to.kind === 'lunch' ? 'Acaba a la parada per dinar' : 'Acaba a la parada per repostar'}${sg.to.name ? ': ' + esc(sg.to.name) : ''}${x ? ` (${RC.fmtDur(x.sec)})` : ''}.</p>`;
   }
 
+
+  /* ---------- Radars ---------- */
+  const radarIcon = t => L.divIcon({ className: '', html: `<div class="xpin r${t === 'tram' ? ' t' : ''}${t === 'fi' ? ' fi' : ''}">${t === 'tram' ? 'T' : t === 'fi' ? '/' : 'R'}</div>`, iconSize: [20, 20], iconAnchor: [10, 10] });
+  const radarTxt = r => `${r.type === 'tram' ? 'Radar de tram' : 'Radar fix'}${r.road ? ' · ' + r.road : ''}${r.limit ? ' · ' + r.limit + ' km/h' : ''} · km ${Math.round(r.km)}`;
+  function radarSumTxt(d) {
+    const f = d.list.filter(r => r.type === 'fix').length, t = d.list.filter(r => r.type === 'tram').length;
+    if (!f && !t) return d.france ? 'Sense radars coneguts (a França no es mostren)' : 'Sense radars fixos coneguts';
+    return 'Radars: ' + [f && (f === 1 ? '1 fix' : f + ' fixos'), t && (t === 1 ? '1 de tram' : t + ' de tram')].filter(Boolean).join(' i ');
+  }
+  // Resum de radars de cada proposta (sense OpenStreetMap, perquè sigui ràpid).
+  function radarSums(alts) {
+    alts.forEach(a => RC.radarsAlong(a.res, whenDate(), [], false).then(d => { if (!a.radarSum) { a.radarSum = d; renderAlts(); } }).catch(() => {}));
+  }
+  function radarsHtml(x) {
+    const head = 'Radars';
+    const l = loadingTxt(x, 'els radars');
+    if (l) return xbox('rdb', head, l);
+    const d = x.data;
+    const notes = ['Radars fixos i de tram oficials (DGT i Servei Català de Trànsit; al País Basc i Andorra, OpenStreetMap). Els mòbils i els carros radar no hi surten.'];
+    if (d.france) notes.unshift('A França la llei prohibeix indicar on són els radars: aquí no se\'n mostra cap.');
+    if (d.errors.length) notes.push(`No s'han pogut carregar les dades de: ${d.errors.join(', ')}.`);
+    const list = d.list.length ? `<ul class="xl">${d.list.map(r => `<li><span>km ${Math.round(r.km)} · <b>${r.type === 'tram' ? 'Tram' : 'Fix'}</b>${r.road ? ' · ' + esc(r.road) : ''}${r.limit ? ` · <b>${r.limit} km/h</b>` : ''}${r.len ? ` · ${RC.fmtKm(r.len)}` : ''} · ~${clockAt(r.t)}</span></li>`).join('')}</ul>` : '';
+    return xbox('rdb', head, `<p>${esc(radarSumTxt(d))}.</p>${list}${notes.map(n => `<p class="muted small">${esc(n)}</p>`).join('')}`);
+  }
+
   /* Marcadors al mapa: parades, gasolineres i restaurants. */
   const fuelIcon = sug => L.divIcon({ className: '', html: `<div class="xpin f${sug ? ' sug' : ''}">B</div>`, iconSize: [20, 20], iconAnchor: [10, 10] });
   const lunchIcon = L.divIcon({ className: '', html: '<div class="xpin d">D</div>', iconSize: [20, 20], iconAnchor: [10, 10] });
@@ -841,6 +869,10 @@
         .bindTooltip((p.kind === 'lunch' ? 'Dinar' : 'Benzina') + (p.name ? ': ' + p.name : '')).addTo(lyRoutes);
     }
     const x = a.x || {};
+    if (x.radars && x.radars.state === 'ok') for (const r of x.radars.data.list) {
+      L.marker(r.p, { icon: radarIcon(r.type), zIndexOffset: 300 }).bindTooltip(radarTxt(r)).addTo(lyRoutes);
+      if (r.p2 && r.len) L.marker(r.p2, { icon: radarIcon('fi'), interactive: false }).addTo(lyRoutes);
+    }
     if (x.fuel && x.fuel.state === 'ok' && !S.stops.some(y => y.kind === 'fuel')) {
       const d = x.fuel.data, sug = RC.suggestStation(d.list, S.total, +$('#fuel').value || 0);
       d.list.filter(s => s.open !== false || (sug && sug.st === s)).slice(0, 60).forEach(s => {
