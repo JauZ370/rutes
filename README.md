@@ -256,6 +256,15 @@ Els restaurants surten d'OpenStreetMap: en poden faltar i no se sap si obren aqu
 
 Les parades (dinar o benzina) es veuen al mapa amb una **D** o una **B**. Es poden treure des de l'apartat corresponent o en mode **Retoca la ruta**, tocant el punt.
 
+### Radars
+
+- **On surten:** els radars fixos i de tram a menys de 100 m de la ruta, al mapa (**R**: fix; **T**: inici d'un tram) i a l'apartat **Radars**, amb el km, la carretera i el límit de velocitat quan se sap. Cada proposta en mostra el resum.
+- **Fonts:** DGT (fitxer `data/radars-dgt.js`, que una tasca automàtica de GitHub actualitza cada dilluns; si falla, vegeu `tools/radars_dgt.md`) i Servei Català de Trànsit (en directe). Al País Basc i Andorra, OpenStreetMap.
+- **No hi surten:** els radars mòbils ni els carros radar.
+- **A França** la llei prohibeix indicar on són els radars, i no se'n mostra cap.
+
+Les rutes no eviten els trams amb radar.
+
 ### Compartir
 
 El botó **Comparteix** obre el menú de compartir del mòbil (WhatsApp, correu…) amb el resum de la ruta i l'enllaç de Google Maps de cada etapa. Si l'aparell no el té, el text es copia. Per passar la ruta exacta a un altre GPS, fes servir **Descarrega GPX**.
@@ -312,7 +321,8 @@ Al mapa, cada dia té un color i els allotjaments surten numerats. Si el dia cau
 - `js/services.js`: serveis externs (rutes, cerca de llocs, carreteres).
 - `js/generator.js`: el generador de rutes.
 - `js/stages.js`: etapes, enllaços de Google Maps i GPX.
-- `js/extras.js`: temps, gasolineres, dinar i text per compartir.
+- `js/extras.js`: temps, gasolineres, radars, dinar i text per compartir.
+- `data/radars-dgt.js`: radars de la DGT (com actualitzar-lo: `tools/radars_dgt.md`).
 - `js/history.js`: historial de trams, valoracions i llista "només entre setmana".
 - `js/store.js`: desament (local o Firebase).
 - `js/app.js`: el funcionament de la pantalla.
