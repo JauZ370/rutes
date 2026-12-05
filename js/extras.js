@@ -337,6 +337,56 @@
     return { list: hits, france, errors };
   }
 
+
+  /* ---------- Trànsit (TomTom) ----------
+     Incidències d'ara mateix (retencions, accidents, obres, talls) a menys de 150 m de la ruta.
+     Cal una clau gratuïta de TomTom (my.tomtom.com). La consulta va per rectangles de menys de 10.000 km². */
+  const TT_INC = 'https://api.tomtom.com/traffic/services/5/incidentDetails';
+  const TT_FIELDS = '{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description,code},startTime,endTime,from,to,length,delay,roadNumbers}}}';
+  const TT_CAT = { 1: 'Accident', 2: 'Boira', 3: 'Perill', 4: 'Pluja', 5: 'Gel', 6: 'Retenció', 7: 'Carril tallat', 8: 'Carretera tallada',
+    9: 'Obres', 10: 'Vent', 11: 'Inundació', 14: 'Vehicle avariat' };
+  function ttBoxes(sm) {
+    const out = [];
+    let b = null;
+    const area = x => (x[2] - x[0]) * 111 * (x[3] - x[1]) * 111 * Math.cos((x[0] + x[2]) / 2 * Math.PI / 180);
+    for (const s of sm) {
+      const nb = b ? [Math.min(b[0], s.p[0]), Math.min(b[1], s.p[1]), Math.max(b[2], s.p[0]), Math.max(b[3], s.p[1])] : [s.p[0], s.p[1], s.p[0], s.p[1]];
+      if (b && area(nb) > 6000) { out.push(b); b = [s.p[0], s.p[1], s.p[0], s.p[1]]; } else b = nb;
+    }
+    if (b) out.push(b);
+    return out.map(x => [x[0] - 0.01, x[1] - 0.01, x[2] + 0.01, x[3] + 0.01]);
+  }
+  async function trafficAlong(res, t0, stops, key) {
+    const sm = samples(res, 0.1, stops), g = gridOf(sm), seen = new Set(), list = [];
+    for (const bx of ttBoxes(sm)) {
+      const q = `?key=${encodeURIComponent(key)}&bbox=${bx[1].toFixed(4)},${bx[0].toFixed(4)},${bx[3].toFixed(4)},${bx[2].toFixed(4)}`
+        + `&fields=${encodeURIComponent(TT_FIELDS)}&timeValidityFilter=present`;
+      let d;
+      try { d = await RC.getJSON(TT_INC + q + '&language=ca-ES', {}, 20000); }
+      catch (e) {
+        if (/HTTP 40[13]/.test(e.message)) throw new Error('La clau de TomTom no és vàlida o no té accés al trànsit.');
+        if (/HTTP 429/.test(e.message)) throw new Error("S'han acabat les consultes gratuïtes de TomTom d'aquest mes.");
+        d = await RC.getJSON(TT_INC + q + '&language=es-ES', {}, 20000); // per si no admet el català
+      }
+      for (const inc of d.incidents || []) {
+        const gm = inc.geometry || {}, pr = inc.properties || {};
+        const pts = (gm.type === 'Point' ? [gm.coordinates] : gm.coordinates || []).map(c => [c[1], c[0]]);
+        let best = null;
+        for (const p of pts) { const nr = nearestSample(g, sm, p); if (nr && nr.d <= 0.15 && (!best || nr.d < best.d)) best = { ...nr, p }; }
+        if (!best) continue;
+        const key2 = (pr.from || '') + (pr.to || '') + pr.iconCategory + pts.length;
+        if (seen.has(key2)) continue;
+        seen.add(key2);
+        const s = sm[best.i];
+        list.push({ p: best.p, km: s.km, t: s.t, cat: pr.iconCategory, what: TT_CAT[pr.iconCategory] || 'Incidència',
+          desc: ((pr.events || [])[0] || {}).description || '', delay: pr.delay || 0, mag: pr.magnitudeOfDelay || 0,
+          from: pr.from || '', to: pr.to || '', len: pr.length || 0, roads: (pr.roadNumbers || []).join(', '), end: pr.endTime || null });
+      }
+    }
+    list.sort((a, b) => a.km - b.km);
+    return { list, at: new Date() };
+  }
+
   /* ---------- Compartir ---------- */
   /* Text amb el resum i els enllaços de les etapes de Google Maps. */
   function shareText(name, a, S, t0) {
@@ -346,5 +396,5 @@
     return s;
   }
 
-  Object.assign(RC, { radarsAlong, utm31, stationsAlong, suggestStation, openAt, fuelLabel, weatherAlong, lunchAlong, shareText, stopDelay });
+  Object.assign(RC, { trafficAlong, radarsAlong, utm31, stationsAlong, suggestStation, openAt, fuelLabel, weatherAlong, lunchAlong, shareText, stopDelay });
 })(window.RC = window.RC || {});

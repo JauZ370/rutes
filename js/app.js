@@ -81,7 +81,7 @@
   function savePrefs() {
     const p = { veh: radio('veh'), type: radio('type'), lvl: radio('lvl'), hours: $('#hours').value, appr: $('#appr').value,
       dir: $('#dir').value, lo: radio('lo'), lb: radio('lb'), tolls: $('#tolls').checked, maxWp: $('#maxWp').value, density: $('#density').value,
-      lunchOn: $('#lunchOn').checked, lunchAt: $('#lunchAt').value, lunchMin: $('#lunchMin').value };
+      lunchOn: $('#lunchOn').checked, lunchAt: $('#lunchAt').value, lunchMin: $('#lunchMin').value, trafficOn: $('#trafficOn').checked };
     try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { /* sense emmagatzematge */ }
   }
   function loadPrefs() {
@@ -101,6 +101,7 @@
     if (p.lunchOn != null) $('#lunchOn').checked = p.lunchOn;
     if (p.lunchAt) $('#lunchAt').value = p.lunchAt;
     if (p.lunchMin) $('#lunchMin').value = p.lunchMin;
+    if (p.trafficOn != null) $('#trafficOn').checked = p.trafficOn;
   }
 
   function defaultWhen() {
@@ -114,6 +115,7 @@
   function syncForm() {
     $('#lunchBox').hidden = $('#lunchNote').hidden = !$('#lunchOn').checked;
     $('#lunchPlaceBox').hidden = !$('#lunchOn').checked || !st.rests.length;
+    $('#ttBox').hidden = !$('#trafficOn').checked;
     $('#hoursOut').textContent = RC.fmtDur(+$('#hours').value * 3600);
     $('#apprOut').textContent = $('#appr').value + ' km';
     const lin = radio('type') === 'lin';
@@ -128,6 +130,7 @@
     if (e.target.name === 'veh') { $('#fuel').value = AUTONOMY[radio('veh')]; $('#fuelType').value = FUEL_DEF[radio('veh')]; }
     if (e.target.name === 'type') renderPlan();
     if (e.target.id === 'when') renderWk();
+    if (e.target.id === 'trafficOn') { savePrefs(); trafficLayers(); if (st.sel >= 0) { renderDetail(); drawRoutes(false); } }
     if (['maxWp', 'density', 'fuel', 'fuelType', 'when', 'lunchOn', 'lunchAt', 'lunchMin', 'lunchPlace'].includes(e.target.id) && st.sel >= 0) { computeStages(); renderDetail(); drawRoutes(false); }
   });
 
@@ -708,7 +711,7 @@
   function xKeys(a) {
     const S = st.staged, w = $('#when').value;
     const base = Math.round(a.res.time) + '|' + a.res.coords.length + '|' + S.stops.map(x => Math.round(x.km) + ':' + x.sec).join(',');
-    return { weather: base + '|' + w, fuel: base + '|' + w + '|' + $('#fuelType').value, radars: base + '|' + w,
+    return { weather: base + '|' + w, fuel: base + '|' + w + '|' + $('#fuelType').value, radars: base + '|' + w, traffic: trafficKey() ? base + '|' + trafficKey() + '|' + Math.floor(Date.now() / 300e3) : null,
       lunch: $('#lunchOn').checked ? base + '|' + w + '|' + $('#lunchAt').value : null };
   }
   function loadExtras() {
@@ -726,6 +729,7 @@
     };
     run('weather', K.weather, () => RC.weatherAlong(a.res, t0, stops, veh));
     run('fuel', K.fuel, () => RC.stationsAlong(a.res, $('#fuelType').value, t0, stops));
+    run('traffic', K.traffic, () => RC.trafficAlong(a.res, t0, stops, trafficKey()));
     run('radars', K.radars, () => RC.radarsAlong(a.res, t0, stops), d => { a.radarSum = d; renderAlts(); });
     run('lunch', K.lunch, () => RC.lunchAlong(a.res, t0, $('#lunchAt').value, stops), async (d, slot) => {
       // Els restaurants sense poble a OSM: busquem el nom del poble dels primers grups.
@@ -742,7 +746,7 @@
     const box = $('#extras'), a = st.alts[st.sel];
     if (!box || !a) return;
     const x = a.x || {};
-    box.innerHTML = `<h3>Al llarg de la ruta</h3>${weatherHtml(x.weather)}${radarsHtml(x.radars)}${lunchHtml(a, x.lunch)}${fuelHtml(a, x.fuel)}`;
+    box.innerHTML = `<h3>Al llarg de la ruta</h3>${weatherHtml(x.weather)}${trafficHtml(x.traffic)}${radarsHtml(x.radars)}${lunchHtml(a, x.lunch)}${fuelHtml(a, x.fuel)}`;
     const q = $('#lunchQ');
     if (q) setupSearch(q, $('#lunchRes'), o => addStopAt(o.p, 'lunch', o.name.split(',')[0]));
   }
@@ -836,6 +840,52 @@
   }
 
 
+
+  /* ---------- Trànsit (TomTom) ---------- */
+  const TT_LS = 'apprutes.ttkey';
+  const trafficKey = () => $('#trafficOn').checked ? ($('#ttKey').value || '').trim() : '';
+  let ttFlow = null, ttInc = null;
+  // Capes del mapa: colors de circulació (verd, taronja, vermell) i icones d'incidències de TomTom.
+  function trafficLayers() {
+    const key = trafficKey();
+    if (ttFlow) { map.removeLayer(ttFlow); map.removeLayer(ttInc); ttFlow = ttInc = null; }
+    if (!key) return;
+    const k = encodeURIComponent(key);
+    ttFlow = L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${k}&thickness=6`,
+      { maxZoom: 19, opacity: 0.85, zIndex: 350, attribution: 'Trànsit © TomTom' }).addTo(map);
+    ttInc = L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/incidents/s3/{z}/{x}/{y}.png?key=${k}`,
+      { maxZoom: 19, zIndex: 360 }).addTo(map);
+  }
+  async function loadSettings() {
+    let key = '';
+    try { key = localStorage.getItem(TT_LS) || ''; } catch (e) { /* res */ }
+    try { const s = (await RC.store.list('settings')).find(x => x.id === 'main'); if (s && s.tomtomKey) key = s.tomtomKey; } catch (e) { /* res */ }
+    $('#ttKey').value = key;
+    syncForm(); trafficLayers();
+  }
+  $('#ttKey').addEventListener('change', async () => {
+    const key = $('#ttKey').value.trim();
+    try { localStorage.setItem(TT_LS, key); } catch (e) { /* res */ }
+    try { await RC.store.save('settings', { id: 'main', tomtomKey: key }); } catch (e) { /* res */ }
+    trafficLayers();
+    if (st.sel >= 0) renderDetail();
+    toast(key ? 'Clau de TomTom desada.' : 'Clau de TomTom esborrada.');
+  });
+  const incIcon = L.divIcon({ className: '', html: '<div class="xpin inc">!</div>', iconSize: [20, 20], iconAnchor: [10, 10] });
+  function trafficHtml(x) {
+    if (!$('#trafficOn').checked) return '';
+    const head = 'Trànsit ara';
+    if (!trafficKey()) return xbox('tfb', head, '<p class="muted">Posa la clau de TomTom a <b>Més opcions</b> per veure el trànsit.</p>');
+    if (x && x.state === 'err') return xbox('tfb', head, `<p class="warn">${esc(x.err)}</p>`);
+    const l = loadingTxt(x, 'el trànsit');
+    if (l) return xbox('tfb', head, l);
+    const d = x.data, ahead = (whenDate() - Date.now()) / 3600e3;
+    const note = ahead > 1 ? '<p class="muted small">És el trànsit d\'ara mateix, no el del dia de la sortida: torna-ho a mirar just abans de sortir.</p>' : '';
+    if (!d.list.length) return xbox('tfb', head, `<p class="okc">Cap retenció, accident ni obra a la ruta ara mateix (${clockD(d.at)}).</p>${note}`);
+    return xbox('tfb', head, `<ul class="xl">${d.list.map(t => `<li><span>km ${Math.round(t.km)} · <b>${esc(t.what)}</b>${t.roads ? ' · ' + esc(t.roads) : ''}${t.delay ? ` · <b>+${Math.max(1, Math.round(t.delay / 60))} min</b>` : ''}${t.desc ? ' · ' + esc(t.desc) : ''}${t.from && t.to ? `<br><span class="muted small">${esc(t.from)} → ${esc(t.to)}</span>` : ''}</span></li>`).join('')}</ul>
+      <p class="muted small">Consultat a les ${clockD(d.at)}. Dades de TomTom.</p>${note}`);
+  }
+
   /* ---------- Radars ---------- */
   const radarIcon = t => L.divIcon({ className: '', html: `<div class="xpin r${t === 'tram' ? ' t' : ''}${t === 'fi' ? ' fi' : ''}">${t === 'tram' ? 'T' : t === 'fi' ? '/' : 'R'}</div>`, iconSize: [20, 20], iconAnchor: [10, 10] });
   const radarTxt = r => `${r.type === 'tram' ? 'Radar de tram' : 'Radar fix'}${r.road ? ' · ' + r.road : ''}${r.limit ? ' · ' + r.limit + ' km/h' : ''} · km ${Math.round(r.km)}`;
@@ -871,6 +921,9 @@
         .bindTooltip((p.kind === 'lunch' ? 'Dinar' : 'Benzina') + (p.name ? ': ' + p.name : '')).addTo(lyRoutes);
     }
     const x = a.x || {};
+    if (x.traffic && x.traffic.state === 'ok') for (const t of x.traffic.data.list) {
+      L.marker(t.p, { icon: incIcon, zIndexOffset: 400 }).bindTooltip(`${t.what}${t.delay ? ' · +' + Math.round(t.delay / 60) + ' min' : ''}`).addTo(lyRoutes);
+    }
     if (x.radars && x.radars.state === 'ok') for (const r of x.radars.data.list) {
       L.marker(r.p, { icon: radarIcon(r.type), zIndexOffset: 300 }).bindTooltip(radarTxt(r)).addTo(lyRoutes);
       if (r.p2 && r.len) L.marker(r.p2, { icon: radarIcon('fi'), interactive: false }).addTo(lyRoutes);
@@ -1763,7 +1816,7 @@
   RC.store.init(async u => {
     renderAcct(u);
     if (u) { const n = await RC.store.migrateLocal(); if (n) toast(`${n} elements d'aquest aparell pujats al teu compte.`); }
-    loadFavs(); loadTrams(); loadWk(); loadRests(); loadTrips();
+    loadFavs(); loadTrams(); loadWk(); loadRests(); loadTrips(); loadSettings();
     if (!$('#tab-saved').hidden) loadSaved();
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
