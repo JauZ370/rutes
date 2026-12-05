@@ -8,6 +8,7 @@
   const setRadio = (n, v) => { const el = $(`input[name="${n}"][value="${v}"]`); if (el) el.checked = true; };
   const COLORS = ['#e0352b', '#1457d1', '#0f8a5f'];
   const AUTONOMY = { moto: 180, car: 450 };
+  const FUEL_DEF = { moto: '95', car: '98' }; // es pot canviar (p. ex., amb un cotxe de lloguer)
   const PREF = 'apprutes.prefs';
   const coordName = p => p[0].toFixed(4) + ', ' + p[1].toFixed(4);
   const samePt = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
@@ -124,10 +125,10 @@
   }
   $('#f').addEventListener('input', e => {
     syncForm();
-    if (e.target.name === 'veh') $('#fuel').value = AUTONOMY[radio('veh')];
+    if (e.target.name === 'veh') { $('#fuel').value = AUTONOMY[radio('veh')]; $('#fuelType').value = FUEL_DEF[radio('veh')]; }
     if (e.target.name === 'type') renderPlan();
     if (e.target.id === 'when') renderWk();
-    if (['maxWp', 'density', 'fuel', 'when', 'lunchOn', 'lunchAt', 'lunchMin', 'lunchPlace'].includes(e.target.id) && st.sel >= 0) { computeStages(); renderDetail(); drawRoutes(false); }
+    if (['maxWp', 'density', 'fuel', 'fuelType', 'when', 'lunchOn', 'lunchAt', 'lunchMin', 'lunchPlace'].includes(e.target.id) && st.sel >= 0) { computeStages(); renderDetail(); drawRoutes(false); }
   });
 
   /* ---------- Cerca de llocs ---------- */
@@ -521,7 +522,7 @@
         <div class="nums"><span><b>${RC.fmtKm(a.res.km)}</b></span><span><b>${RC.fmtDur(a.res.time)}</b> de conducció</span>
           <span>sortida ${at(0)} · arribada ~${at(a.res.time + S.stopSec)}</span>
           ${S.stops.length ? `<span>${S.stops.map(x => `${x.kind === 'lunch' ? 'dinar' : 'benzina'} ${RC.fmtDur(x.sec)}`).join(' + ')} de parades</span>` : ''}</div>
-        ${fuel ? `<div class="fuel">Amb ${fuelKm} km d'autonomia no arribes amb marge: reposta abans del km ${Math.round(fuel.km)} (etapa ${fuel.stage})${veh === 'car' ? ' en una gasolinera amb 98' : ''}.</div>` : ''}
+        ${fuel ? `<div class="fuel">Amb ${fuelKm} km d'autonomia no arribes amb marge: reposta abans del km ${Math.round(fuel.km)} (etapa ${fuel.stage})${$('#fuelType').value === '98' ? ' en una gasolinera amb 98' : ''}.</div>` : ''}
         <div class="btnrow">
           <button type="button" class="ghost ${st.editing ? 'on' : ''}" id="editBtn">${st.editing ? 'Acaba el retoc' : 'Retoca la ruta'}</button>
           <button type="button" class="ghost" id="undoBtn" ${st.undo.length ? '' : 'disabled'}>Desfés</button>
@@ -605,7 +606,7 @@
   const ptObj = (p, name) => p ? { lat: p[0], lon: p[1], name: name || null } : null;
   function serialize(a, name, p = st.params, when = $('#when').value) {
     return {
-      name, title: a.title, vehicle: p.vehicle, when,
+      name, title: a.title, vehicle: p.vehicle, when, fuelType: $('#fuelType').value,
       params: { type: p.type, hours: p.hours, level: p.level, approachKm: p.approachKm, dir: p.dir,
         linkOut: p.linkOut, linkBack: p.linkBack, avoidTolls: p.avoidTolls,
         start: ptObj(p.start, p.startName), end: ptObj(p.end, p.endName),
@@ -669,6 +670,7 @@
     st.end = params.end ? { p: params.end, name: params.endName || coordName(params.end) } : null;
     st.wps = params.wps.map((w, i) => ({ p: w, name: params.wpNames[i] || coordName(w) }));
     setRadio('veh', params.vehicle); setRadio('type', params.type === 'linear' ? 'lin' : 'circ');
+    $('#fuelType').value = d.fuelType || FUEL_DEF[params.vehicle] || '95';
     if (d.when) $('#when').value = d.when;
     syncForm(); showTab('plan');
     selectAlt(0, true);
@@ -706,7 +708,7 @@
   function xKeys(a) {
     const S = st.staged, w = $('#when').value;
     const base = Math.round(a.res.time) + '|' + a.res.coords.length + '|' + S.stops.map(x => Math.round(x.km) + ':' + x.sec).join(',');
-    return { weather: base + '|' + w, fuel: base + '|' + w + '|' + st.params.vehicle, radars: base + '|' + w,
+    return { weather: base + '|' + w, fuel: base + '|' + w + '|' + $('#fuelType').value, radars: base + '|' + w,
       lunch: $('#lunchOn').checked ? base + '|' + w + '|' + $('#lunchAt').value : null };
   }
   function loadExtras() {
@@ -723,7 +725,7 @@
         .finally(() => { if (a.x[name] === slot && st.alts[st.sel] === a) { renderExtras(); drawRoutes(false); } });
     };
     run('weather', K.weather, () => RC.weatherAlong(a.res, t0, stops, veh));
-    run('fuel', K.fuel, () => RC.stationsAlong(a.res, veh, t0, stops));
+    run('fuel', K.fuel, () => RC.stationsAlong(a.res, $('#fuelType').value, t0, stops));
     run('radars', K.radars, () => RC.radarsAlong(a.res, t0, stops), d => { a.radarSum = d; renderAlts(); });
     run('lunch', K.lunch, () => RC.lunchAlong(a.res, t0, $('#lunchAt').value, stops), async (d, slot) => {
       // Els restaurants sense poble a OSM: busquem el nom del poble dels primers grups.
@@ -805,7 +807,7 @@
   }
 
   function fuelHtml(a, f) {
-    const lbl = RC.fuelLabel(st.params.vehicle), head = `Gasolineres amb ${lbl}`;
+    const lbl = RC.fuelLabel($('#fuelType').value), head = `Gasolineres amb ${lbl}`;
     const ld = loadingTxt(f, 'les gasolineres');
     if (ld) return xbox('flb', head, ld);
     const d = f.data, S = st.staged, fuelKm = +$('#fuel').value || 0;
@@ -1756,6 +1758,7 @@
   loadPrefs();
   $('#when').value = defaultWhen();
   $('#fuel').value = AUTONOMY[radio('veh')];
+  $('#fuelType').value = FUEL_DEF[radio('veh')];
   syncForm(); renderPlan();
   RC.store.init(async u => {
     renderAcct(u);

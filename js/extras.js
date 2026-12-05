@@ -76,9 +76,11 @@
   const PAD = 0.12;
   const provBox = id => { const b = PROV[id]; return [b[0] - PAD, b[1] - PAD, b[2] + PAD, b[3] + PAD]; };
   const ANDORRA = [42.42, 1.4, 42.66, 1.79];
-  // Carburant de cada vehicle: el 370Z només pot fer servir 98.
-  const FUEL = { car: { es: '03', fr: 'sp98', label: '98' }, moto: { es: '01', fr: 'sp95', label: '95' } };
-  const fuelLabel = veh => FUEL[veh === 'car' ? 'car' : 'moto'].label;
+  // Carburants: producte del Ministeri i camps de l'API francesa. Per defecte, 98 per al 370Z i 95 per a la moto.
+  const FUEL = { '95': { es: '01', fr: ['sp95', 'e10'], label: '95' }, '98': { es: '03', fr: ['sp98'], label: '98' },
+    diesel: { es: '04', fr: ['gazole'], label: 'dièsel' } };
+  const fuelOf = t => FUEL[t] || FUEL['95'];
+  const fuelLabel = t => fuelOf(t).label;
 
   async function esProvince(id, prod) {
     const k = 'es' + id + '-' + prod, hit = cacheGet(k, 4 * 3600e3);
@@ -90,18 +92,19 @@
     cacheSet(k, list);
     return list;
   }
-  async function frStations(box, fld) {
-    const k = 'fr' + box.map(v => v.toFixed(2)).join(',') + fld, hit = cacheGet(k, 4 * 3600e3);
+  async function frStations(box, flds) {
+    const k = 'fr' + box.map(v => v.toFixed(2)).join(',') + flds.join('+'), hit = cacheGet(k, 4 * 3600e3);
     if (hit) return hit;
     const out = [];
     for (let off = 0; off < 600; off += 100) {
-      const where = `in_bbox(geom, ${box[0]}, ${box[1]}, ${box[2]}, ${box[3]}) and ${fld}_prix is not null`;
+      const where = `in_bbox(geom, ${box[0]}, ${box[1]}, ${box[2]}, ${box[3]}) and (${flds.map(f => f + '_prix is not null').join(' or ')})`;
       const d = await RC.getJSON(`${FR_API}?limit=100&offset=${off}&where=${encodeURIComponent(where)}`, {}, 30000);
       for (const r of d.results || []) {
         const g = r.geom || {};
         let h24 = false;
         try { h24 = JSON.parse(r.horaires || '{}')['@automate-24-24'] === '1'; } catch (e) { /* res */ }
-        out.push([g.lat, g.lon, +r[fld + '_prix'], (r.adresse || '').trim(), (r.ville || '').trim(), h24 ? 'L-D: 24H' : '', '']);
+        const price = Math.min(...flds.map(f => +r[f + '_prix']).filter(v => v > 0)); // el més barat dels carburants que serveixen
+        out.push([g.lat, g.lon, price, (r.adresse || '').trim(), (r.ville || '').trim(), h24 ? 'L-D: 24H' : '', '']);
       }
       if (!d.results || d.results.length < 100) break;
     }
@@ -132,8 +135,8 @@
   }
 
   /* Gasolineres del carburant del vehicle a menys de maxOff km de la ruta, ordenades per km. */
-  async function stationsAlong(res, veh, t0, stops, maxOff = 1.2) {
-    const F = FUEL[veh === 'car' ? 'car' : 'moto'];
+  async function stationsAlong(res, fuel, t0, stops, maxOff = 1.2) {
+    const F = fuelOf(fuel);
     const sm = samples(res, 0.25, stops), g = gridOf(sm), box = bboxOf(sm, 0.03);
     const provs = Object.keys(PROV).filter(id => { const b = provBox(id); return b[0] <= box[2] && b[2] >= box[0] && b[1] <= box[3] && b[3] >= box[1] && sm.some(s => inBox(b, s.p)); });
     const inSpain = s => provs.some(id => inBox(provBox(id), s.p));
