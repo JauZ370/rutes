@@ -1,0 +1,34 @@
+# Cada dilluns de matinada baixa els radars de la DGT i, si han canviat, actualitza data/radars-dgt.js.
+# També es pot executar a mà: pestanya Actions → "Actualitza els radars de la DGT" → Run workflow.
+name: Actualitza els radars de la DGT
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  radars:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Baixa i converteix els radars
+        run: python3 tools/radars_dgt.py
+      - name: Desa els canvis
+        run: |
+          if git diff --quiet -- data/radars-dgt.js; then
+            echo "Sense canvis."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898269+github-actions[bot]@users.noreply.github.com"
+          git add data/radars-dgt.js
+          git commit -m "Radars de la DGT actualitzats"
+          git push
