@@ -300,3 +300,5 @@ dialog#doneDlg::backdrop { background: #0009; }
 #tGen { margin-top: 12px; }
 .tripban { display: grid; gap: 6px; padding: 10px 12px; margin: 0 0 10px; border-radius: 12px; background: light-dark(#eef4ff, #14243d); font-size: 14px; }
 .tripban .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.xpin.r { background: #b91c1c; border-radius: 50%; } .xpin.r.t { background: #7f1d1d; border-radius: 4px; } .xpin.r.fi { background: #7f1d1d; width: 14px; height: 14px; font-size: 9px; }
+.rsum { margin: 4px 0 0; font-size: 13px; color: #b91c1c; }
