@@ -1,7 +1,8 @@
 /* Desament de rutes i llocs favorits: Firebase (sincronitzat) si està configurat i hi has entrat,
    o el navegador (només aquest aparell) mentrestant. */
 (function (RC) {
-  const KEYS = { routes: 'apprutes.routes', places: 'apprutes.places' };
+  const KEYS = { routes: 'apprutes.routes', places: 'apprutes.places', trams: 'apprutes.trams', weekday: 'apprutes.weekday' };
+  const NAMES = Object.keys(KEYS);
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { return []; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
   // Firestore no accepta valors undefined: els netegem passant per JSON.
@@ -51,7 +52,8 @@
       return (await col(name).add(o)).id;
     }
     const arr = lsGet(KEYS[name]);
-    if (!o.id) o.id = 'l' + Date.now().toString(36);
+    // identificador únic encara que es desin diversos elements en el mateix mil·lisegon
+    if (!o.id) o.id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     const i = arr.findIndex(x => x.id === o.id);
     if (i >= 0) arr[i] = o; else arr.unshift(o);
     if (!lsSet(KEYS[name], arr)) throw new Error("No s'ha pogut desar: l'espai del navegador és ple.");
@@ -63,13 +65,16 @@
     lsSet(KEYS[name], lsGet(KEYS[name]).filter(x => x.id !== id));
   };
 
-  store.exportAll = async () => ({ app: 'App Rutes', version: 1, exported: new Date().toISOString(),
-    routes: await store.list('routes'), places: await store.list('places') });
+  store.exportAll = async () => {
+    const out = { app: 'App Rutes', version: 2, exported: new Date().toISOString() };
+    for (const n of NAMES) out[n] = await store.list(n);
+    return out;
+  };
 
+  /* Importa una còpia. Els elements amb el mateix identificador se substitueixen (no es dupliquen). */
   store.importAll = async data => {
     let n = 0;
-    for (const r of data.routes || []) { await store.save('routes', r); n++; }
-    for (const p of data.places || []) await store.save('places', p);
+    for (const name of NAMES) for (const o of data[name] || []) { await store.save(name, o); if (name === 'routes') n++; }
     return n;
   };
 
@@ -77,7 +82,7 @@
   store.migrateLocal = async () => {
     if (store.mode !== 'firebase') return 0;
     let n = 0;
-    for (const name of ['routes', 'places']) {
+    for (const name of NAMES) {
       const arr = lsGet(KEYS[name]);
       for (const o of arr) { const { id, ...rest } = o; await store.save(name, rest); n++; }
       if (arr.length) lsSet(KEYS[name], []);

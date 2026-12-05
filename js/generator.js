@@ -99,6 +99,15 @@
     return runs;
   }
 
+  /* Fase 2: fora els recorreguts de la llista "només entre setmana" (si és cap de setmana o festiu) i
+     més o menys pes segons la teva valoració dels trams que ja has fet. */
+  function prepRuns(trams, p) {
+    let runs = buildRuns(trams, p.level);
+    if (RC.filterRuns && p.exclude) runs = RC.filterRuns(runs, p.exclude);
+    if (RC.rateRuns && p.rated) runs = RC.rateRuns(runs, p.rated);
+    return runs;
+  }
+
   /* Punts de pas per recórrer un recorregut sencer en el sentit que toca (des del punt anterior). */
   function runPoints(run, prev) {
     const fwd = RC.dist(prev, run.pts[0]) <= RC.dist(prev, run.pts[run.pts.length - 1]);
@@ -236,7 +245,7 @@
     prog('Preparant les carreteres de la zona…');
     const zone = await RC.loadZone(S, D * 1.3 + loopKm * 0.5 + 5, prog);
     if (zone.failed) warn.push(ZONE_FAIL);
-    const towns = zone.towns, runs = buildRuns(zone.trams, p.level);
+    const towns = zone.towns, runs = prepRuns(zone.trams, p);
     const kMax = RC.clamp(Math.round(loopKm / 30), 1, 3);
 
     /* Amb aproximació: la volta comença sobre una carretera bona que sigui a la distància demanada i en
@@ -375,7 +384,7 @@
     prog('Preparant les carreteres de la zona…');
     const zone = await RC.loadZone(lerp(0.5), Math.min(d / 2 + wMax + 5, 80), prog);
     const zw = zone.failed ? [ZONE_FAIL] : [];
-    const towns = zone.towns, runs = buildRuns(zone.trams, p.level);
+    const towns = zone.towns, runs = prepRuns(zone.trams, p);
     const avoidL = new Set(p.avoidRefs || []);
     const alts = [finish(direct, directCtl, 'Directa', zw, towns, p.level)];
 
@@ -441,6 +450,14 @@
     return alts;
   }
 
-  RC.generate = async (p, prog, isC) => uniqueTitles(p.type === 'linear' ? await linear(p, prog, isC) : await circular(p, prog, isC));
+  RC.generate = async (p, prog, isC) => {
+    const alts = uniqueTitles(p.type === 'linear' ? await linear(p, prog, isC) : await circular(p, prog, isC));
+    // Avís si, tot i així, la ruta passa per alguna zona o carretera de la llista "només entre setmana".
+    if (p.exclude && RC.exclusionHits) for (const a of alts) {
+      const h = RC.exclusionHits(a.res, p.exclude);
+      if (h.length) a.warnings.push(`Passa per ${h.join(', ')}, que tens com a "només entre setmana".`);
+    }
+    return alts;
+  };
   Object.assign(RC, { LEVELS, legOpts, routeControls, dirName, curvLevel, buildRuns });
 })(window.RC = window.RC || {});
