@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=3">
 </head>
 <body>
 <header class="top">
@@ -33,7 +33,8 @@
   <aside class="panel">
     <nav class="tabs" role="tablist">
       <button type="button" data-tab="plan" class="on" role="tab">Planifica</button>
-      <button type="button" data-tab="saved" role="tab">Rutes desades</button>
+      <button type="button" data-tab="saved" role="tab">Desades</button>
+      <button type="button" data-tab="hist" role="tab">Historial</button>
     </nav>
 
     <section id="tab-plan">
@@ -62,6 +63,10 @@
           <label>Dia i hora de sortida<input type="datetime-local" id="when"></label>
           <label>Autonomia ara (km)<input type="number" id="fuel" min="0" max="900" step="5" inputmode="numeric"></label>
         </fieldset>
+        <div class="wk" id="wkNote" hidden>
+          <p id="wkTxt"></p>
+          <label class="check"><input type="checkbox" id="wkIgnore"> No les evitis aquest cop</label>
+        </div>
 
         <fieldset>
           <legend>Tipus de ruta</legend>
@@ -148,8 +153,67 @@
       </div>
       <ul class="saved" id="savedList"></ul>
     </section>
+
+    <section id="tab-hist" hidden>
+      <p class="hstats" id="hStats"></p>
+      <div class="filters">
+        <label>Vegades<select id="fFreq"><option value="1">Totes</option><option value="2">2 o més</option><option value="3">3 o més</option><option value="5">5 o més</option></select></label>
+        <label>Valoració<select id="fStars"><option value="0">Totes</option><option value="3">3★ o més</option><option value="4">4★ o més</option><option value="5">5★</option><option value="-2">1-2★ (a evitar)</option><option value="-1">Sense valorar</option></select></label>
+        <label>Vehicle<select id="fVeh"><option value="">Tots dos</option><option value="moto">Street Triple</option><option value="car">370Z</option></select></label>
+      </div>
+      <div class="legend" aria-hidden="true">
+        <span><i style="background:#0b7a4b"></i>5★</span><span><i style="background:#5bb35b"></i>4★</span><span><i style="background:#e0b000"></i>3★</span>
+        <span><i style="background:#ef7d22"></i>2★</span><span><i style="background:#d7261e"></i>1★</span><span><i style="background:#8a96a3"></i>Sense valorar</span>
+        <span class="lw">Més gruix: més vegades</span>
+      </div>
+
+      <h2 class="hh">Trams</h2>
+      <ul class="trams" id="tramList"></ul>
+
+      <h2 class="hh">Sortides</h2>
+      <ul class="saved" id="rideList"></ul>
+
+      <h2 class="hh">Només entre setmana</h2>
+      <p class="muted">Els dissabtes, diumenges i festius, les propostes eviten aquestes zones i carreteres.</p>
+      <ul class="wkl" id="wkList"></ul>
+      <div class="wkadd">
+        <span class="lbl">Afegeix una carretera</span>
+        <form class="search" id="wkRoadForm"><input id="wkRoad" placeholder="Per exemple, BV-5114" aria-label="Referència de la carretera"><button type="submit" class="ghost">Afegeix</button></form>
+        <span class="lbl">Afegeix una zona</span>
+        <div class="search"><input id="wkZoneQ" type="search" placeholder="Poble o muntanya" aria-label="Cerca la zona">
+          <select id="wkZoneR" aria-label="Radi"><option value="3">3 km</option><option value="5" selected>5 km</option><option value="8">8 km</option><option value="12">12 km</option></select></div>
+        <div class="results" id="wkZoneRes"></div>
+        <button type="button" class="link" id="wkDefaults" hidden>Afegeix Montserrat i el Montseny</button>
+      </div>
+    </section>
   </aside>
 </main>
+
+<dialog id="doneDlg" aria-labelledby="doneTitle">
+  <form id="doneForm" method="dialog">
+    <h2 id="doneTitle">Sortida feta</h2>
+    <p class="muted" id="doneRoute"></p>
+    <div class="row2">
+      <label>Dia<input type="date" id="doneDate" required></label>
+      <label>Vehicle<select id="doneVeh"><option value="moto">Street Triple</option><option value="car">370Z</option></select></label>
+    </div>
+    <fieldset>
+      <legend>Etapes fetes</legend>
+      <div id="doneStages" class="chk"></div>
+    </fieldset>
+    <h3>Valora els trams</h3>
+    <p class="muted">Opcional. Els trams ben valorats sortiran més sovint a les propostes, i els d'1-2★ s'evitaran.</p>
+    <div class="dmwrap">
+      <div id="doneMap" aria-label="Mapa dels trams fets"></div>
+      <button type="button" class="dmall" id="doneAll">Tota la ruta</button>
+    </div>
+    <ol class="rate" id="doneTrams"></ol>
+    <div class="btnrow end">
+      <button type="button" class="ghost" id="doneCancel">Cancel·la</button>
+      <button type="submit" class="savebtn" id="doneSave">Desa a l'historial</button>
+    </div>
+  </form>
+</dialog>
 
 <div class="toast" id="toast" role="status" hidden></div>
 
@@ -158,11 +222,12 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="js/geo.js"></script>
-<script src="js/services.js"></script>
-<script src="js/generator.js"></script>
-<script src="js/stages.js"></script>
-<script src="js/store.js"></script>
-<script src="js/app.js"></script>
+<script src="js/geo.js?v=3"></script>
+<script src="js/services.js?v=3"></script>
+<script src="js/history.js?v=3"></script>
+<script src="js/generator.js?v=3"></script>
+<script src="js/stages.js?v=3"></script>
+<script src="js/store.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

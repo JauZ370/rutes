@@ -180,6 +180,42 @@ Les altres zones es fan igual, a partir dels extractes de Geofabrik de cada regi
 
 ---
 
+## Part 5. Historial i valoracions (fase 2)
+
+### Marcar una sortida com a feta
+
+1. Quan tornis, obre la ruta i toca **Marca-la com a feta**. També ho pots fer des de **Desades**, amb el botó **Feta**.
+2. Tria el dia i el vehicle. Si no l'has feta sencera, desmarca les etapes que no has fet.
+3. Si vols, valora cada tram amb estrelles (1-5) i etiquetes ("Paisatge", "Asfalt dolent", etc.). Si toques dos cops la mateixa estrella, la valoració s'esborra. A dalt hi ha un mapa petit amb els trams numerats: toca un tram de la llista o del mapa (o valora'l) i es ressalta en blau perquè vegis exactament quin és. **Tota la ruta** torna a mostrar-la sencera.
+4. Toca **Desa a l'historial**.
+
+L'app divideix la ruta en trams per carretera (BV-1221, B-122…). Si tornes a passar per una carretera, la reconeix per la forma i hi suma una vegada més.
+
+### Com afecten les valoracions a les propostes
+
+- Els trams de 4★ i 5★ surten més sovint.
+- Els trams d'1★ i 2★ gairebé no surten.
+- Cada proposta indica per quins trams ja hi has passat, amb la teva valoració.
+
+### Pestanya Historial
+
+- Mapa de tots els trams que has fet. El color indica la valoració i el gruix, quantes vegades l'has fet.
+- Filtres per vegades, valoració i vehicle.
+- Llista de trams, on pots canviar la valoració o esborrar-los, i llista de sortides.
+
+### Només entre setmana
+
+A l'Historial hi ha la llista de zones i carreteres que vols evitar els dissabtes, diumenges i festius de Catalunya (els festius locals no hi són). Pots afegir-hi:
+
+- **Una carretera**: la referència, per exemple `BV-5114`.
+- **Una zona**: cerca un poble o una muntanya i tria'n el radi.
+
+El botó **Afegeix Montserrat i el Montseny** les afegeix d'un cop.
+
+Si la sortida és en cap de setmana o festiu, a **Planifica** apareix un avís sota la data, amb una casella per no evitar-les aquell dia. Si alguna proposta hi passa igualment, se t'avisa.
+
+---
+
 ## Si alguna cosa no funciona
 
 | Què passa | Què fer |
@@ -198,6 +234,7 @@ Les altres zones es fan igual, a partir dels extractes de Geofabrik de cada regi
 - **Índex de corbes**: corbes per km + revolts tancats per km (corba: radi < 175 m; revolt tancat: radi < 60 m). **Suau** < 6, **revirada** ≥ 6. Els trams de 14 o més (com l'accés a Mura) es marquen com a molt revirats.
 - **Generador**: encadena 1-3 trams sencers del grau triat que encaixin amb la durada i posa un punt de pas al mig de cada tram. Proposa 3 rutes amb carreteres diferents. Cada proposta mostra el % del temps per carreteres revirades, suaus i per poblacions, i avisa si el grau no arriba al 60 % o si hi ha peatge.
 - **Etapes de Google Maps**: com a màxim 9 punts de pas per etapa. Dins de les poblacions grans no se'n posen, perquè Google triï el camí més ràpid.
+- **Historial**: cada sortida feta es divideix en trams per carretera, que es reconeixen per la forma (no pel nom). Les valoracions multipliquen el pes dels trams al generador (1★ × 0,15, 2★ × 0,45, 3★ × 1, 4★ × 1,45, 5★ × 1,9).
 - **Dades de carreteres**: dels fitxers de `data/` (Catalunya, Pirineus francesos i Andorra, Aragó-Navarra-Rioja, País Basc-Cantàbria-Astúries, Canàries), que només es baixen quan la ruta hi passa. Fora d'aquestes zones, d'Overpass per quadrícules, que es guarden a l'aparell 60 dies.
 
 ### Fitxers
@@ -207,6 +244,7 @@ Les altres zones es fan igual, a partir dels extractes de Geofabrik de cada regi
 - `js/services.js`: serveis externs (rutes, cerca de llocs, carreteres).
 - `js/generator.js`: el generador de rutes.
 - `js/stages.js`: etapes, enllaços de Google Maps i GPX.
+- `js/history.js`: historial de trams, valoracions i llista "només entre setmana".
 - `js/store.js`: desament (local o Firebase).
 - `js/app.js`: el funcionament de la pantalla.
 - `firebase-config.js`: la teva configuració de Firebase.
