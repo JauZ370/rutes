@@ -234,7 +234,8 @@
 
   /* ---------- Clic al mapa ---------- */
   map.on('click', e => {
-    if (histOn) return;
+    if (histOn) { if (pick) pickAdd([e.latlng.lat, e.latlng.lng]); return; }
+    if (tripOn) return;
     const p = [e.latlng.lat, e.latlng.lng];
     if (st.editing) { if (!lineDrag && Date.now() - lastDragEnd > 400) insertAt(p); return; }
     const lin = radio('type') === 'lin';
@@ -313,7 +314,7 @@
       const alts = await RC.generate(p, setStatus, () => st.cancel);
       addSeen(p, alts.flatMap(a => a.refs || []));
       alts.forEach(a => { a.known = RC.knownOn(a.res.coords, st.prepped); if (p.lunchRest) markLunchStop(a, p.lunchRest); });
-      st.params = p; st.alts = alts; st.savedId = null; st.savedRides = []; st.editing = false; st.undo = [];
+      st.params = p; st.alts = alts; st.savedId = null; st.savedRides = []; st.tripCtx = null; st.editing = false; st.undo = [];
       selectAlt(0, true);
       $('#alts').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
@@ -513,6 +514,7 @@
       : `${a.title} · ${t0.toLocaleDateString('ca-ES')}`;
     $('#detail').innerHTML = `
       <div class="detail">
+        ${tripBanner()}
         <h2>${esc(a.title)}${a.edited ? ' · retocada' : ''}</h2>
         <div class="nums"><span><b>${RC.fmtKm(a.res.km)}</b></span><span><b>${RC.fmtDur(a.res.time)}</b> de conducció</span>
           <span>sortida ${at(0)} · arribada ~${at(a.res.time + S.stopSec)}</span>
@@ -559,6 +561,8 @@
     else if (t.id === 'undoBtn') undo();
     else if (t.id === 'doneBtn') doneFromDetail();
     else if (t.id === 'shareBtn') shareRoute();
+    else if (t.id === 'tripSaveDay') saveDayToTrip();
+    else if (t.id === 'tripBackBtn') { showTab('trips'); }
     else if (t.dataset.stop != null) addStop(t.dataset.stop, +t.dataset.i);
     else if (t.dataset.unstop != null) removeStop(+t.dataset.unstop);
     else if (t.dataset.favr != null) saveRestFromLunch(+t.dataset.favr);
@@ -597,10 +601,9 @@
 
   /* ---------- Desar i obrir ---------- */
   const ptObj = (p, name) => p ? { lat: p[0], lon: p[1], name: name || null } : null;
-  function serialize(a, name) {
-    const p = st.params;
+  function serialize(a, name, p = st.params, when = $('#when').value) {
     return {
-      name, title: a.title, vehicle: p.vehicle, when: $('#when').value,
+      name, title: a.title, vehicle: p.vehicle, when,
       params: { type: p.type, hours: p.hours, level: p.level, approachKm: p.approachKm, dir: p.dir,
         linkOut: p.linkOut, linkBack: p.linkBack, avoidTolls: p.avoidTolls,
         start: ptObj(p.start, p.startName), end: ptObj(p.end, p.endName),
@@ -682,7 +685,7 @@
     const f = e.target.files[0]; if (!f) return;
     try {
       const n = await RC.store.importAll(JSON.parse(await f.text()));
-      toast(`${n} rutes importades.`); loadSaved(); loadFavs(); loadTrams(); loadWk(); loadRests();
+      toast(`${n} rutes importades.`); loadSaved(); loadFavs(); loadTrams(); loadWk(); loadRests(); loadTrips();
     } catch (err) { toast("El fitxer no és una còpia vàlida de l'historial."); }
     e.target.value = '';
   });
@@ -1068,7 +1071,7 @@
     histOn = on;
     for (const l of [lyPlan, lyRoutes, lyEdit]) { if (on) map.removeLayer(l); else l.addTo(map); }
     if (on) { lyHist.addTo(map); if ($('.mapwrap').classList.contains('min')) showMap(true); renderHist(); }
-    else map.removeLayer(lyHist);
+    else { map.removeLayer(lyHist); if (pick) pickEnd(); }
     $('#mapbar').hidden = on || !st.editing;
   }
   const tramVehN = (t, v) => v ? ((t.veh || {})[v] || 0) : (t.n || 0);
@@ -1084,7 +1087,7 @@
   }
   function tramPopup(t, n) {
     return `<div class="tpop"><b>${esc(tramLabel(t))}</b>${t.ref && t.name ? `<br><span>${esc(t.name)}</span>` : ''}
-      <br>${RC.fmtKm(t.km)} · ${levelTxt(t.i)} · ${cops(n)}<br>${t.stars ? '★'.repeat(t.stars) + '☆'.repeat(5 - t.stars) : 'Sense valorar'}
+      <br>${RC.fmtKm(t.km)} · ${levelTxt(t.i)} · ${t.n ? cops(n) : 'valorada a mà'}<br>${t.stars ? '★'.repeat(t.stars) + '☆'.repeat(5 - t.stars) : 'Sense valorar'}
       ${t.tags && t.tags.length ? '<br>' + t.tags.map(esc).join(' · ') : ''}</div>`;
   }
   function drawHist(tr = filteredTrams()) {
@@ -1105,7 +1108,7 @@
   function tramItem(t, fv) {
     return `<li data-id="${esc(t.id)}">
       <div class="th"><b>${esc(tramLabel(t))}</b>${t.ref && t.name ? ` <span class="muted">${esc(t.name)}</span>` : ''}</div>
-      <span class="meta">${RC.fmtKm(t.km)} · ${levelTxt(t.i)} · ${cops(tramVehN(t, fv))} · l'últim, ${fmtDay(t.last)}</span>
+      <span class="meta">${RC.fmtKm(t.km)} · ${levelTxt(t.i)} · ${t.n ? `${cops(tramVehN(t, fv))} · l'últim, ${fmtDay(t.last)}` : 'valorada a mà'}</span>
       <div class="stars" role="group" aria-label="La teva valoració">${starBtns(t.stars || 0)}</div>
       ${t.tags && t.tags.length ? `<span class="tagl">${t.tags.map(esc).join(' · ')}</span>` : ''}
       <span class="acts"><button type="button" class="link" data-zoom="1">Mostra'l al mapa</button><button type="button" class="link danger" data-deltram="1">Esborra</button></span>
@@ -1118,7 +1121,7 @@
       .filter(x => !fv || x.veh === fv).sort((a, b) => b.d.localeCompare(a.d));
     const km = rides.reduce((s, x) => s + (x.km || 0), 0), tr = filteredTrams();
     $('#hStats').textContent = rides.length || st.trams.length
-      ? `${rides.length} ${rides.length === 1 ? 'sortida' : 'sortides'} · ${Math.round(km)} km · ${st.trams.length} trams diferents`
+      ? `${rides.length} ${rides.length === 1 ? 'sortida' : 'sortides'} · ${Math.round(km)} km · ${st.trams.filter(t => t.n).length} trams fets${st.trams.some(t => !t.n) ? ` · ${st.trams.filter(t => !t.n).length === 1 ? '1 valorat' : st.trams.filter(t => !t.n).length + ' valorats'} a mà` : ''}`
       : 'Encara no has marcat cap sortida com a feta. Fes-ho des de la ruta (botó "Marca-la com a feta") o des de les rutes desades (botó "Feta").';
     const rank = (a, b) => (b.stars || 0) - (a.stars || 0) || tramVehN(b, fv) - tramVehN(a, fv);
     $('#tramList').innerHTML = tr.length ? tr.slice().sort(rank).map(t => tramItem(t, fv)).join('')
@@ -1150,6 +1153,99 @@
       try { await RC.store.remove('trams', t.id); } catch (err) { return toast("No s'ha pogut esborrar."); }
       loadTrams();
     }
+  });
+
+
+  /* ---------- Valorar una carretera sense haver-hi passat ----------
+     Toques l'inici i el final al mapa (i punts entremig si cal); l'app calcula el camí per carretera,
+     en treu el nom i el grau, i el desa com a tram de l'historial amb 0 vegades i la teva valoració. */
+  let pick = null;
+  const lyPick = L.layerGroup();
+  function pickStart() {
+    pick = { pts: [], res: null, seg: null, s: 0, tags: [], busy: false };
+    $('#pickBox').hidden = false; $('#pickBtn').hidden = true;
+    lyPick.addTo(map);
+    if ($('.mapwrap').classList.contains('min')) showMap(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderPick();
+  }
+  function pickEnd() {
+    pick = null; lyPick.clearLayers(); map.removeLayer(lyPick);
+    $('#pickBox').hidden = true; $('#pickBtn').hidden = false;
+  }
+  async function pickAdd(p) {
+    if (!pick || pick.busy) return;
+    pick.pts.push(p);
+    await pickRoute();
+  }
+  async function pickRoute() {
+    pick.res = null; pick.seg = null;
+    if (pick.pts.length >= 2) {
+      pick.busy = true; renderPick();
+      try {
+        const res = await RC.route(pick.pts, { costing: 'motorcycle', hw: 0, tolls: false });
+        // Nom: la carretera amb més km del tros.
+        const cu = RC.cumKm(res.coords), by = new Map();
+        for (const m of res.man || []) {
+          const ps = RC.parseStreet(m.street); if (!ps.key) continue;
+          const o = by.get(ps.key) || { ...ps, km: 0 }; o.km += cu[Math.min(m.e, cu.length - 1)] - cu[m.b]; by.set(ps.key, o);
+        }
+        const main = [...by.values()].sort((a, b) => b.km - a.km)[0] || { ref: '', name: '', key: '' };
+        const seg = { ref: main.ref, name: main.name, key: main.key, km: cu[cu.length - 1], i: RC.curveStats(res.coords).i, pts: RC.resampleKm(res.coords, 0.05) };
+        seg.match = RC.matchTram(seg, st.prepped);
+        pick.res = res; pick.seg = seg;
+        if (seg.match && !pick.touched) { pick.s = seg.match.t.stars || 0; pick.tags = (seg.match.t.tags || []).slice(); }
+      } catch (e) { toast("No s'ha pogut calcular el camí: " + e.message); pick.pts.pop(); }
+      pick.busy = false;
+    }
+    drawPick(); renderPick();
+  }
+  function drawPick() {
+    lyPick.clearLayers();
+    if (!pick) return;
+    if (pick.res) {
+      L.polyline(pick.res.coords, { color: '#fff', weight: 10, opacity: 0.9, interactive: false }).addTo(lyPick);
+      L.polyline(pick.res.coords, { color: '#1457d1', weight: 6, interactive: false }).addTo(lyPick);
+    }
+    pick.pts.forEach((p, i) => L.marker(p, { icon: pinIcon(i === 0 ? 's' : 'u', i === 0 ? 'A' : i + 1), interactive: false }).addTo(lyPick));
+  }
+  function renderPick() {
+    if (!pick) return;
+    const n = pick.pts.length, sg = pick.seg;
+    $('#pickTxt').innerHTML = pick.busy ? 'Calculant el camí…'
+      : n === 0 ? '<b>Toca al mapa on comença</b> la carretera que vols valorar.'
+      : n === 1 ? '<b>Ara toca on acaba.</b>'
+      : 'Si el camí blau no segueix la carretera que vols, toca un punt més al mig de la carretera bona. Pots afegir-ne tants com calgui.';
+    $('#pickForm').innerHTML = sg ? `
+      <div class="th"><b>${esc(sg.ref || sg.name || 'Carretera sense nom')}</b>${sg.ref && sg.name ? ` <span class="muted">${esc(sg.name)}</span>` : ''}</div>
+      <span class="meta">${RC.fmtKm(sg.km)} · ${levelTxt(sg.i)}${sg.match ? ` · ja és a l'historial: se n'actualitzarà la valoració` : ''}</span>
+      <div class="stars" role="group" aria-label="Valoració">${starBtns(pick.s)}</div>
+      <div class="tags">${TAGS.map(tg => `<button type="button" data-tag="${esc(tg)}" class="${pick.tags.includes(tg) ? 'on' : ''}" aria-pressed="${pick.tags.includes(tg)}">${esc(tg)}</button>`).join('')}</div>` : '';
+    $('#pickSave').disabled = !sg || !pick.s || pick.busy;
+    $('#pickUndo').disabled = !n || pick.busy;
+  }
+  $('#pickBtn').addEventListener('click', pickStart);
+  $('#pickCancel').addEventListener('click', pickEnd);
+  $('#pickUndo').addEventListener('click', () => { if (!pick || pick.busy) return; pick.pts.pop(); pickRoute(); });
+  $('#pickForm').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !pick) return;
+    pick.touched = true;
+    if (b.dataset.star) { const k = +b.dataset.star; pick.s = pick.s === k ? 0 : k; }
+    else if (b.dataset.tag) { const t = b.dataset.tag; pick.tags = pick.tags.includes(t) ? pick.tags.filter(x => x !== t) : [...pick.tags, t]; }
+    renderPick();
+  });
+  $('#pickSave').addEventListener('click', async () => {
+    if (!pick || !pick.seg || !pick.s) return;
+    const sg = pick.seg, old = sg.match && sg.match.t, day = todayStr();
+    const t = old ? { ...old } : { ref: sg.ref, name: sg.name, key: sg.key, poly: RC.encode6(sg.pts), km: +sg.km.toFixed(2), i: +sg.i.toFixed(2),
+      n: 0, veh: {}, dates: [], votes: [], tags: [], stars: null, manual: true };
+    t.stars = pick.s; t.tags = pick.tags;
+    t.votes = [...(t.votes || []), { d: day, s: pick.s }].slice(-30);
+    $('#pickSave').disabled = true;
+    try { await RC.store.save('trams', t); } catch (e) { $('#pickSave').disabled = false; return toast(e.message || "No s'ha pogut desar."); }
+    toast(`${sg.ref || sg.name || 'Carretera'} valorada amb ${pick.s}★.`);
+    pickEnd();
+    loadTrams();
   });
 
   /* ---------- Marcar una sortida com a feta i valorar-ne els trams ---------- */
@@ -1326,14 +1422,289 @@
     finally { $('#doneSave').disabled = false; }
   });
 
+  /* ================= Viatges de diversos dies ================= */
+  /* Cada dia va de l'allotjament de la nit anterior (o la sortida) al d'aquella nit. Si dorms al mateix lloc,
+     el dia és una volta circular. Cada dia es genera amb el mateix generador i es pot obrir sencer a Planifica
+     (etapes, temps, gasolineres, dinar, retoc) i tornar-lo a desar al viatge. */
+  const DAY_COL = ['#e0352b', '#1457d1', '#0f8a5f', '#c2410c', '#7a5af5', '#0e7490', '#b8860b', '#be185d'];
+  const WD = ['dg', 'dl', 'dt', 'dc', 'dj', 'dv', 'ds'];
+  let trips = [], T = null, tripOn = false, tripFitted = false;
+  const lyTrip = L.layerGroup();
+  const ptOf = o => o ? { p: [o.lat, o.lon], name: o.name } : null;
+  const objOf = x => x ? { lat: x.p[0], lon: x.p[1], name: x.name || '' } : null;
+  function dayDate(i) { const d = new Date((T.date || todayStr()) + 'T12:00'); d.setDate(d.getDate() + i); return d; }
+  const dayLabel = i => { const d = dayDate(i); return `${WD[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`; };
+  // On dorms la nit del dia i (null: encara no ho has dit).
+  function nightOf(i) {
+    if (i < 0) return T.start;
+    const d = T.days[i];
+    if (d.same) return nightOf(i - 1);
+    if (d.home) return T.start;
+    return d.to;
+  }
+  const fromOf = i => nightOf(i - 1);
+  const isCirc = i => T.days[i].same || (T.days[i].home && i === 0);
+  function newDay() {
+    const last = T.days[T.days.length - 1];
+    return { same: false, home: false, to: null, hours: last ? last.hours : 4, level: last ? last.level : 2, time: T.time || '09:00', route: null, dirty: true };
+  }
+
+  async function loadTrips() {
+    try { trips = await RC.store.list('trips'); } catch (e) { trips = []; }
+    renderTripList();
+  }
+  function tripKm(t) { return t.days.reduce((s, d) => s + (d.route ? d.route.km : 0), 0); }
+  function renderTripList() {
+    $('#tripList').innerHTML = trips.length ? trips.map((t, i) => {
+      const d0 = new Date((t.date || '') + 'T12:00');
+      return `<li><b>${esc(t.name || 'Viatge sense nom')}</b>
+        <span class="meta">${isNaN(d0) ? '' : d0.toLocaleDateString('ca-ES') + ' · '}${t.days.length} ${t.days.length === 1 ? 'dia' : 'dies'} · ${RC.fmtKm(tripKm(t))} · ${t.vehicle === 'car' ? '370Z' : 'Street Triple'}</span>
+        <span class="acts"><button type="button" class="ghost" data-topen="${i}">Obre</button></span></li>`;
+    }).join('') : '<li class="empty">Encara no tens cap viatge.</li>';
+  }
+  $('#tripList').addEventListener('click', e => { const b = e.target.closest('button[data-topen]'); if (b) openTrip(clone(trips[+b.dataset.topen])); });
+  $('#tripNew').addEventListener('click', () => {
+    const tm = new Date(); tm.setDate(tm.getDate() + 1);
+    openTrip({ name: '', vehicle: radio('veh') || 'moto', start: objOf(st.start), date: todayStr(tm), time: '09:00', days: [] });
+    T.days.push(newDay(), newDay());
+    T.days[1].home = true;
+    renderTrip();
+  });
+  $('#tripBack').addEventListener('click', () => { T = null; showTripEditor(false); drawTrip(); loadTrips(); });
+
+  function openTrip(t) {
+    T = { ...t, start: ptOf(t.start), days: t.days.map(d => ({ ...d, to: ptOf(d.to), dirty: !d.route })) };
+    tripFitted = false;
+    showTripEditor(true);
+    renderTrip();
+  }
+  function showTripEditor(on) { $('#tripListBox').hidden = on; $('#tripEdit').hidden = !on; }
+  function tripDoc() {
+    const doc = { name: $('#tName').value.trim() || 'Viatge', vehicle: radio('tveh'), start: objOf(T.start), date: T.date, time: T.time,
+      days: T.days.map(d => ({ same: !!d.same, home: !!d.home, to: objOf(d.to), hours: d.hours, level: d.level, time: d.time || T.time, route: d.route || null })) };
+    if (T.id) { doc.id = T.id; if (T.created) doc.created = T.created; }
+    return doc;
+  }
+
+  function renderTrip() {
+    if (!T) return;
+    $('#tName').value = T.name || '';
+    setRadio('tveh', T.vehicle || 'moto');
+    $('#tStartSel').textContent = T.start ? T.start.name : "Tria d'on surts (i on tornes).";
+    $('#tFavs').innerHTML = st.favs.map((f, i) => `<button type="button" data-i="${i}">${esc(f.name)}</button>`).join('');
+    $('#tDate').value = T.date || '';
+    $('#tTime').value = T.time || '09:00';
+    $('#tDays').innerHTML = T.days.map((d, i) => dayHtml(d, i)).join('');
+    T.days.forEach((d, i) => {
+      const q = $(`#tDays li[data-d="${i}"] input[data-q]`);
+      if (q) setupSearch(q, $(`#tDays li[data-d="${i}"] .results`), x => { d.to = { p: x.p, name: x.name.split(',').slice(0, 2).join(',') }; markDirty(i); renderTrip(); });
+    });
+    $('#tDel').hidden = !T.id;
+    const km = T.days.reduce((s, d) => s + (d.route ? d.route.km : 0), 0), tm = T.days.reduce((s, d) => s + (d.route ? d.route.time : 0), 0);
+    $('#tTotal').textContent = T.days.some(d => d.route) ? `Total: ${RC.fmtKm(km)} · ${RC.fmtDur(tm)} de conducció en ${T.days.length} dies` : '';
+    drawTrip();
+  }
+  function dayHtml(d, i) {
+    const last = i === T.days.length - 1, from = fromOf(i), circ = isCirc(i);
+    const night = d.same ? (i === 0 ? 'a la sortida' : 'al mateix lloc que la nit abans') : d.home ? 'a casa (torno)' : d.to ? d.to.name : null;
+    const r = d.route;
+    return `<li data-d="${i}" style="--dc:${DAY_COL[i % DAY_COL.length]}">
+      <div class="hd"><h3>Dia ${i + 1}</h3><span class="eta">${dayLabel(i)}</span>${T.days.length > 1 ? `<button type="button" class="link danger" data-rm="1">Treu</button>` : ''}</div>
+      <p class="muted">Surts de ${esc(from ? from.name : '(falta la sortida)')}</p>
+      <label class="check"><input type="checkbox" data-f="same" ${d.same ? 'checked' : ''}> ${i === 0 ? 'Volta circular: dormo on surto' : 'Dormo al mateix lloc que la nit abans (volta circular)'}</label>
+      ${d.same ? '' : `<label class="check"><input type="checkbox" data-f="home" ${d.home ? 'checked' : ''}> ${last ? 'Torno a casa' : 'Dormo a casa'}</label>`}
+      ${d.same || d.home ? '' : `<div class="search"><input type="search" data-q="1" placeholder="On dorms aquesta nit (poble o hotel)" aria-label="On dorms la nit del dia ${i + 1}"></div><div class="results"></div>`}
+      <div class="chosen">${night ? 'Dorms ' + (d.to && !d.same && !d.home ? 'a ' : '') + esc(night) : '<span class="badc">Falta on dorms</span>'}</div>
+      <div class="row3">
+        <label>Hores<input type="number" data-f="hours" min="0.5" max="12" step="0.25" value="${d.hours}" inputmode="decimal"></label>
+        <label>Corbes<select data-f="level"><option value="2" ${d.level == 2 ? 'selected' : ''}>Revirada</option><option value="1" ${d.level == 1 ? 'selected' : ''}>Suau</option></select></label>
+        <label>Sortida<input type="time" data-f="time" value="${d.time || T.time || '09:00'}" step="900"></label>
+      </div>
+      ${r ? `<div class="tres ${d.dirty ? 'old' : ''}">
+          <span class="sw" style="background:var(--dc)"></span>
+          <span><b>${esc(r.title || '')}</b> · ${RC.fmtKm(r.km)} · ${RC.fmtDur(r.time)}${circ ? ' · circular' : ''}${d.dirty ? ' · <span class="badc">has canviat el dia: torna a generar</span>' : ''}</span>
+          ${(d.warn || []).map(w => `<p class="warn">${esc(w)}</p>`).join('')}
+          <span class="acts"><button type="button" class="ghost sm" data-openday="1">Obre el dia</button><button type="button" class="ghost sm" data-regen="1">Una altra proposta</button></span>
+        </div>` : ''}
+    </li>`;
+  }
+  function markDirty(i) { if (T.days[i]) T.days[i].dirty = true; if (T.days[i + 1]) T.days[i + 1].dirty = true; }
+
+  $('#tDays').addEventListener('change', e => {
+    const li = e.target.closest('li[data-d]'); if (!li) return;
+    const i = +li.dataset.d, d = T.days[i], f = e.target.dataset.f;
+    if (f === 'same') { d.same = e.target.checked; if (d.same) d.home = false; markDirty(i); renderTrip(); }
+    else if (f === 'home') { d.home = e.target.checked; markDirty(i); renderTrip(); }
+    else if (f === 'hours') { d.hours = RC.clamp(+e.target.value || 4, 0.5, 12); d.dirty = true; }
+    else if (f === 'level') { d.level = +e.target.value; d.dirty = true; }
+    else if (f === 'time') { d.time = e.target.value; }
+  });
+  $('#tDays').addEventListener('click', e => {
+    const b = e.target.closest('button'), li = b && b.closest('li[data-d]');
+    if (!li) return; // (els resultats de cerca es treuen de la pàgina en triar-los)
+    const i = +li.dataset.d;
+    if (b.dataset.rm) { T.days.splice(i, 1); markDirty(i - 1); renderTrip(); }
+    else if (b.dataset.openday) openDay(i);
+    else if (b.dataset.regen) genDays([i], true);
+  });
+  $('#tAddDay').addEventListener('click', () => {
+    const last = T.days[T.days.length - 1];
+    const d = newDay();
+    // Si l'últim dia era "torno a casa", passa a ser el nou últim.
+    if (last && last.home && T.days.length) { last.home = false; last.dirty = true; d.home = true; }
+    T.days.push(d); renderTrip();
+  });
+  $('#tName').addEventListener('input', () => { T.name = $('#tName').value; });
+  $('#tDate').addEventListener('change', () => { T.date = $('#tDate').value; renderTrip(); });
+  $('#tTime').addEventListener('change', () => { T.time = $('#tTime').value; });
+  $('#tripEdit').addEventListener('change', e => { if (e.target.name === 'tveh' && T) { T.vehicle = e.target.value; T.days.forEach(d => { d.dirty = true; }); renderTrip(); } });
+  setupSearch($('#tStartQ'), $('#tStartRes'), x => { T.start = { p: x.p, name: x.name.split(',').slice(0, 2).join(',') }; T.days.forEach((d, i) => markDirty(i)); renderTrip(); });
+  $('#tFavs').addEventListener('click', e => {
+    const b = e.target.closest('button[data-i]'); if (!b || !T) return;
+    const f = st.favs[+b.dataset.i];
+    T.start = { p: [f.lat, f.lon], name: f.name }; T.days.forEach((d, i) => markDirty(i)); renderTrip();
+  });
+
+  /* Paràmetres del generador per a un dia del viatge. */
+  function dayParams(i, avoid) {
+    const d = T.days[i], from = fromOf(i), to = isCirc(i) ? null : nightOf(i);
+    const date = dayDate(i), when = todayStr(date) + 'T' + (d.time || T.time || '09:00');
+    const rest = RC.restDay(new Date(when));
+    return { when, p: { vehicle: radio('tveh'), type: to ? 'linear' : 'circular', start: from.p, end: to ? to.p : null, wps: [],
+      startName: from.name, endName: to ? to.name : null, wpNames: [], hours: d.hours, level: d.level, approachKm: 0, dir: null,
+      linkOut: 'fast', linkBack: 'fast', avoidTolls: $('#tolls').checked, exclude: rest && st.wk.length ? RC.exclusion(st.wk) : null,
+      rated: st.prepped, avoidRefs: avoid } };
+  }
+  function tripErr(msg) { $('#tErr').textContent = msg; $('#tErr').hidden = !msg; }
+  async function genDays(list, another) {
+    if (st.busy) return;
+    tripErr('');
+    if (!T.start) return tripErr("Tria primer d'on surts.");
+    const miss = T.days.findIndex((d, i) => !isCirc(i) && !nightOf(i));
+    if (miss >= 0) return tripErr(`Falta on dorms la nit del dia ${miss + 1}.`);
+    st.busy = true; st.cancel = false;
+    $('#tStatus').hidden = false; $('#tGen').disabled = true;
+    try {
+      for (const i of list) {
+        if (st.cancel) break;
+        const d = T.days[i];
+        // Carreteres dels altres dies: les evitem perquè cada dia sigui diferent.
+        const used = T.days.flatMap((x, j) => j !== i && x.refs ? x.refs : []);
+        if (another && d.refs) used.push(...d.refs);
+        const { p, when } = dayParams(i, [...new Set(used)]);
+        const setS = t => { $('#tStatusTxt').textContent = `Dia ${i + 1} de ${T.days.length}: ${t}`; };
+        setS('preparant…');
+        const alts = await RC.generate(p, setS, () => st.cancel);
+        if (!alts.length) throw new Error(`No s'ha trobat cap ruta per al dia ${i + 1}.`);
+        // Lineal: la proposta amb la durada més semblant a la demanada. Circular: la primera.
+        let a = alts[0];
+        if (p.type === 'linear') a = alts.reduce((x, y) => (Math.abs(y.res.time - p.hours * 3600) < Math.abs(x.res.time - p.hours * 3600) ? y : x));
+        const warn = [...a.warnings];
+        if (p.type === 'linear' && a.res.time > p.hours * 3600 * 1.25) warn.push(`Fins i tot la ruta més directa fa ${RC.fmtDur(a.res.time)}: més de les ${RC.fmtDur(p.hours * 3600)} que volies.`);
+        d.route = serialize(a, `${$('#tName').value.trim() || 'Viatge'} · dia ${i + 1}`, p, when);
+        d.refs = a.refs || []; d.warn = warn; d.dirty = false;
+        renderTrip();
+      }
+      if (!st.cancel) toast('Rutes del viatge fetes. Desa el viatge per no perdre-les.');
+    } catch (e) {
+      if (!e.cancel) tripErr(e.message || String(e));
+    } finally {
+      st.busy = false; $('#tStatus').hidden = true; $('#tGen').disabled = false;
+    }
+  }
+  $('#tGen').addEventListener('click', () => {
+    const list = T.days.map((d, i) => i).filter(i => !T.days[i].route || T.days[i].dirty);
+    genDays(list.length ? list : T.days.map((d, i) => i), false);
+  });
+  $('#tCancel').addEventListener('click', () => { st.cancel = true; $('#tStatusTxt').textContent = 'Aturant…'; });
+  $('#tSave').addEventListener('click', async () => {
+    try {
+      const doc = tripDoc();
+      T.id = await RC.store.save('trips', doc);
+      T.name = doc.name;
+      toast(RC.store.mode === 'firebase' ? 'Viatge desat i sincronitzat.' : 'Viatge desat en aquest aparell.');
+      $('#tDel').hidden = false;
+      loadTrips();
+    } catch (e) { toast(e.message || "No s'ha pogut desar."); }
+  });
+  $('#tDel').addEventListener('click', async e => {
+    const b = e.currentTarget;
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Segur?'; return; }
+    b.dataset.sure = ''; b.textContent = 'Esborra el viatge';
+    try { if (T.id) await RC.store.remove('trips', T.id); } catch (err) { return toast("No s'ha pogut esborrar."); }
+    T = null; showTripEditor(false); drawTrip(); loadTrips();
+  });
+
+  /* Obrir un dia a Planifica, amb tot el detall. */
+  function openDay(i) {
+    const d = T.days[i];
+    if (!d.route) return;
+    T.name = $('#tName').value.trim();
+    openSaved({ ...d.route });
+    st.savedId = null; st.savedRides = [];
+    st.tripCtx = { day: i };
+    renderDetail();
+  }
+  function tripBanner() {
+    if (!st.tripCtx || !T) return '';
+    return `<div class="tripban"><span><b>Dia ${st.tripCtx.day + 1}</b> del viatge «${esc(T.name || 'Viatge')}» · ${dayLabel(st.tripCtx.day)}</span>
+      <span class="acts"><button type="button" class="ghost sm" id="tripSaveDay">Desa els canvis al viatge</button><button type="button" class="ghost sm" id="tripBackBtn">Torna al viatge</button></span></div>`;
+  }
+  function saveDayToTrip() {
+    const a = st.alts[st.sel], i = st.tripCtx && st.tripCtx.day;
+    if (!a || i == null || !T || !T.days[i]) return;
+    const d = T.days[i];
+    d.route = serialize(a, d.route ? d.route.name : `${T.name || 'Viatge'} · dia ${i + 1}`);
+    d.dirty = false;
+    toast('Canvis desats al dia ' + (i + 1) + '. Recorda desar el viatge.');
+    showTab('trips');
+    renderTrip();
+  }
+
+  /* Mapa del viatge: cada dia d'un color, i les nits numerades. */
+  function tripMode(on) {
+    if (on === tripOn) { if (on) drawTrip(); return; }
+    tripOn = on;
+    for (const l of [lyPlan, lyRoutes, lyEdit]) { if (on) map.removeLayer(l); else l.addTo(map); }
+    if (on) { lyTrip.addTo(map); if ($('.mapwrap').classList.contains('min')) showMap(true); renderTripList(); drawTrip(); }
+    else map.removeLayer(lyTrip);
+    $('#mapbar').hidden = on || !st.editing;
+  }
+  function drawTrip() {
+    lyTrip.clearLayers();
+    if (!T || !tripOn) return;
+    const all = [];
+    T.days.forEach((d, i) => {
+      if (!d.route) return;
+      const c = RC.decode6(d.route.poly);
+      all.push(...c);
+      L.polyline(c, { color: '#fff', weight: 9, opacity: 0.9, interactive: false }).addTo(lyTrip);
+      L.polyline(c, { color: DAY_COL[i % DAY_COL.length], weight: 5, opacity: d.dirty ? 0.45 : 1 }).bindTooltip(`Dia ${i + 1}`).on('click', () => openDay(i)).addTo(lyTrip);
+    });
+    if (T.start) { L.marker(T.start.p, { icon: pinIcon('s', 'S'), title: T.start.name }).addTo(lyTrip); all.push(T.start.p); }
+    T.days.forEach((d, i) => {
+      const n = nightOf(i);
+      if (!n || (n === T.start)) return;
+      if (i > 0 && nightOf(i - 1) === n) return;
+      L.marker(n.p, { icon: pinIcon('l', i + 1), title: 'Nit ' + (i + 1) + ': ' + n.name }).bindTooltip(`Nit del dia ${i + 1}: ${n.name}`).addTo(lyTrip);
+      all.push(n.p);
+    });
+    if (!tripFitted && all.length > 1) { tripFitted = true; map.invalidateSize(); map.fitBounds(L.latLngBounds(all), { padding: [24, 24] }); }
+  }
+
   /* ---------- Pestanyes i compte ---------- */
   function showTab(t) {
     $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     $('#tab-plan').hidden = t !== 'plan';
     $('#tab-saved').hidden = t !== 'saved';
     $('#tab-hist').hidden = t !== 'hist';
+    $('#tab-trips').hidden = t !== 'trips';
     if (t === 'saved') loadSaved();
-    histMode(t === 'hist');
+    // Primer es tanquen els modes de mapa que no toquen, i després s'obre el que toca.
+    if (t !== 'hist') histMode(false);
+    if (t !== 'trips') tripMode(false);
+    if (t === 'hist') histMode(true);
+    if (t === 'trips') tripMode(true);
   }
   $('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 
@@ -1357,7 +1728,7 @@
   RC.store.init(async u => {
     renderAcct(u);
     if (u) { const n = await RC.store.migrateLocal(); if (n) toast(`${n} elements d'aquest aparell pujats al teu compte.`); }
-    loadFavs(); loadTrams(); loadWk(); loadRests();
+    loadFavs(); loadTrams(); loadWk(); loadRests(); loadTrips();
     if (!$('#tab-saved').hidden) loadSaved();
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
