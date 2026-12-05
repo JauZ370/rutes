@@ -184,3 +184,62 @@ input[type=range] { width: 100%; accent-color: var(--red); min-height: 32px; }
 .popbtns { display: grid; gap: 6px; }
 .popbtns button { min-height: 40px; border: 1px solid #ccd; border-radius: 8px; background: #fff; color: #15191d; cursor: pointer; font: 500 14px Inter, sans-serif; padding: 6px 12px; }
 .leaflet-container { font: 14px Inter, sans-serif; }
+
+/* ---------- Fase 2: historial, valoracions, només entre setmana ---------- */
+.wk { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: light-dark(#f1ecff, #241d3d); font-size: 14px; }
+.wk p { margin: 0 0 4px; }
+.wk .check { font-size: 14px; }
+.known { margin: 6px 0 0; font-size: 14px; }
+.st { display: inline-block; padding: 0 5px; border-radius: 6px; color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; }
+.hstats { margin: 8px 0 4px; font-size: 15px; }
+.filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px 0; }
+.filters select { margin-top: 4px; padding: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.legend i { display: inline-block; width: 16px; height: 5px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.legend .lw { flex-basis: 100%; }
+.hh { font-size: 24px; margin: 20px 0 4px; }
+.trams, .rate { list-style: none; margin: 0; padding: 0; }
+.trams li, .rate li { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+.th b { font-size: 16px; }
+.th .muted { font-size: 13px; }
+.trams .meta, .rate .meta { font-size: 14px; color: var(--muted); }
+.stars { display: flex; gap: 2px; }
+.stars button { width: 40px; height: 40px; border: 0; background: none; font-size: 26px; line-height: 1; color: var(--line); cursor: pointer; padding: 0; }
+.stars button.on { color: #e0a800; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags button { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 4px 10px; min-height: 34px; font-size: 13px; cursor: pointer; }
+.tags button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tagl { font-size: 13px; color: var(--muted); }
+.trams .acts { display: flex; gap: 16px; }
+.link.danger { color: var(--red); }
+.wkl { list-style: none; margin: 8px 0; padding: 0; }
+.wkl li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.wkl .muted { display: inline; }
+.wkadd { display: grid; gap: 6px; margin-top: 10px; }
+.wkadd select { width: 6.5em; flex: none; }
+.tpop { font-size: 14px; line-height: 1.45; }
+
+dialog#doneDlg { width: min(560px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); padding: 16px; border: 0; border-radius: 16px;
+  background: var(--panel); color: var(--ink); box-shadow: 0 10px 40px #0008; overflow-y: auto; }
+dialog#doneDlg::backdrop { background: #0009; }
+#doneDlg h2 { margin: 0; font-size: 28px; }
+#doneDlg h3 { margin: 14px 0 2px; font-size: 22px; font-family: 'Barlow Condensed', sans-serif; }
+#doneDlg input[type=date] { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); margin-top: 4px; }
+#doneDlg .row2 { margin-top: 10px; }
+#doneDlg .row2 select { margin-top: 4px; }
+.chk { display: grid; gap: 4px; }
+.btnrow.end { justify-content: flex-end; position: sticky; bottom: -16px; background: var(--panel); padding: 10px 0 2px; margin-bottom: 0; }
+.savebtn { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 10px; background: var(--red); color: #fff; font-weight: 600; cursor: pointer; }
+.savebtn:disabled { opacity: .5; }
+
+/* Minimapa del diàleg de sortida feta */
+.dmwrap { position: sticky; top: -16px; z-index: 2; margin: 10px -16px 0; background: var(--panel); box-shadow: 0 2px 6px #0003; }
+#doneMap { height: 210px; background: var(--soft); }
+.dmall { position: absolute; right: 8px; top: 8px; z-index: 500; border: 0; border-radius: 999px; background: #000; color: #fff;
+  font: 600 13px Inter, sans-serif; padding: 6px 12px; min-height: 34px; cursor: pointer; box-shadow: 0 1px 4px #0006; }
+.segnum { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: #15191d; color: #fff;
+  font: 700 12px/1 Inter, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px #0006; }
+.segnum.on { background: #1457d1; }
+.segbtn { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: inherit; min-height: 32px; }
+.rate li { scroll-margin-top: 220px; }
+.rate li.on { background: light-dark(#eef4ff, #14243d); margin: 0 -8px; padding: 12px 8px; border-radius: 10px; }
